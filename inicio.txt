@@ -1,0 +1,7 @@
+=== BACKEND ===
+cd "C:\Users\ASUS V16\Desktop\Lecherazos\sorteos-api\sorteos-api"
+.\mvnw spring-boot:run
+
+=== FRONTEND ===
+cd "C:\Users\ASUS V16\Desktop\Lecherazos\sorteos-web"
+npm run dev
