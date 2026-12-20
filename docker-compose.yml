@@ -1,0 +1,44 @@
+# Despliegue completo: PostgreSQL + API + web.
+# Requiere la carpeta ../sorteos-web junto a esta.
+# Uso: copia .env.example a .env, cambia los valores y ejecuta: docker compose up -d --build
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: sorteos_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Define DB_PASSWORD en .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    restart: unless-stopped
+
+  api:
+    build: .
+    environment:
+      DB_URL: jdbc:postgresql://db:5432/sorteos_db
+      DB_USERNAME: postgres
+      DB_PASSWORD: ${DB_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET:?Define JWT_SECRET en .env}
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      CORS_ORIGINS: ${PUBLIC_WEB_URL:-http://localhost:8081}
+    volumes:
+      - uploads:/data/uploads
+    depends_on:
+      - db
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ../sorteos-web
+      args:
+        VITE_API_ORIGIN: ${PUBLIC_API_URL:-http://localhost:8080}
+    ports:
+      - "8081:80"
+    depends_on:
+      - api
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  uploads:

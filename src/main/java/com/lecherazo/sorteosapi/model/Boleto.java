@@ -1,12 +1,17 @@
 package com.lecherazo.sorteosapi.model;
 
 import jakarta.persistence.*;
-import lombok.Data;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
+
 import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "boletos")
-@Data
+@Getter
+@Setter
+@NoArgsConstructor
 public class Boleto {
 
     @Id

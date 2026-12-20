@@ -20,6 +20,8 @@ public interface BoletoRepository extends JpaRepository<Boleto, Long> {
 
     boolean existsBySorteoIdAndNumero(Long sorteoId, Integer numero);
 
+    boolean existsByCodigoPago(String codigoPago);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT b FROM Boleto b WHERE b.sorteo.id = :sorteoId AND b.estado = 'DISPONIBLE'")
     List<Boleto> buscarDisponiblesConBloqueo(@Param("sorteoId") Long sorteoId);

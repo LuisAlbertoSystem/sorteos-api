@@ -1,13 +1,18 @@
 package com.lecherazo.sorteosapi.model;
 
 import jakarta.persistence.*;
-import lombok.Data;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
+
 import java.time.LocalDateTime;
 import java.util.List;
 
 @Entity
 @Table(name = "usuarios")
-@Data
+@Getter
+@Setter
+@NoArgsConstructor
 public class Usuario {
 
     @Id
@@ -30,6 +35,7 @@ public class Usuario {
 
     private String codigoRecuperacion;
     private LocalDateTime codigoRecuperacionExpira;
+    private Integer intentosRecuperacion;
 
     @OneToMany(mappedBy = "usuario")
     private List<Boleto> boletos;

@@ -4,26 +4,18 @@ import com.lecherazo.sorteosapi.dto.ConfiguracionPagoDTO;
 import com.lecherazo.sorteosapi.dto.ConfiguracionPagoUpdateDTO;
 import com.lecherazo.sorteosapi.model.ConfiguracionPago;
 import com.lecherazo.sorteosapi.repository.ConfiguracionPagoRepository;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
-
-import java.io.File;
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.Paths;
 
 @Service
 public class ConfiguracionPagoService {
 
     private final ConfiguracionPagoRepository repository;
+    private final AlmacenImagenes almacenImagenes;
 
-    @Value("${app.upload.dir}")
-    private String uploadDir;
-
-    public ConfiguracionPagoService(ConfiguracionPagoRepository repository) {
+    public ConfiguracionPagoService(ConfiguracionPagoRepository repository, AlmacenImagenes almacenImagenes) {
         this.repository = repository;
+        this.almacenImagenes = almacenImagenes;
     }
 
     private ConfiguracionPago obtenerOCrear() {
@@ -40,31 +32,19 @@ public class ConfiguracionPagoService {
 
     public ConfiguracionPagoDTO actualizar(ConfiguracionPagoUpdateDTO dto) {
         ConfiguracionPago config = obtenerOCrear();
-        config.setNumeroYape(dto.getNumeroYape());
-        config.setNumeroPlin(dto.getNumeroPlin());
-        ConfiguracionPago guardada = repository.save(config);
-        return ConfiguracionPagoDTO.fromEntity(guardada);
+        config.setNumeroYape(limpiar(dto.getNumeroYape()));
+        config.setNumeroPlin(limpiar(dto.getNumeroPlin()));
+        config.setNumeroWhatsapp(limpiar(dto.getNumeroWhatsapp()));
+        return ConfiguracionPagoDTO.fromEntity(repository.save(config));
     }
 
     public ConfiguracionPagoDTO subirQr(MultipartFile archivo) {
         ConfiguracionPago config = obtenerOCrear();
+        config.setQrImagenUrl(almacenImagenes.guardar(archivo, "qr_pago"));
+        return ConfiguracionPagoDTO.fromEntity(repository.save(config));
+    }
 
-        try {
-            File carpeta = new File(uploadDir);
-            if (!carpeta.exists()) {
-                carpeta.mkdirs();
-            }
-
-            String nombreArchivo = "qr_pago_" + System.currentTimeMillis() + "_" + archivo.getOriginalFilename();
-            Path ruta = Paths.get(uploadDir, nombreArchivo);
-            Files.copy(archivo.getInputStream(), ruta);
-
-            config.setQrImagenUrl("/uploads/" + nombreArchivo);
-            ConfiguracionPago guardada = repository.save(config);
-            return ConfiguracionPagoDTO.fromEntity(guardada);
-
-        } catch (IOException e) {
-            throw new RuntimeException("Error al guardar el QR: " + e.getMessage());
-        }
+    private String limpiar(String valor) {
+        return valor == null || valor.isBlank() ? null : valor.replaceAll("[^0-9A-Za-z]", "");
     }
 }

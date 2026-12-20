@@ -13,5 +13,6 @@ public class ConfiguracionPago {
 
     private String numeroYape;
     private String numeroPlin;
+    private String numeroWhatsapp; // formato internacional sin "+", ej: 51999999999
     private String qrImagenUrl;
 }

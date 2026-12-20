@@ -6,4 +6,5 @@ import lombok.Data;
 public class ConfiguracionPagoUpdateDTO {
     private String numeroYape;
     private String numeroPlin;
+    private String numeroWhatsapp;
 }
