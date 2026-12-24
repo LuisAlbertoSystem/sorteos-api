@@ -1,21 +1,33 @@
 package com.lecherazo.sorteosapi.service;
 
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.mail.SimpleMailMessage;
-import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+/**
+ * Punto único para enviar correos. Si se llama dentro de una transacción, el correo sale solo
+ * DESPUÉS de confirmarla (si se deshace, no se avisa de algo que no pasó) y siempre en un hilo
+ * aparte, así que un SMTP lento o caído nunca retrasa ni rompe la operación.
+ */
 @Service
 public class EmailService {
 
-    @Autowired
-    private JavaMailSender mailSender;
+    private final EnvioCorreo envio;
+
+    public EmailService(EnvioCorreo envio) {
+        this.envio = envio;
+    }
 
     public void enviar(String destinatario, String asunto, String cuerpo) {
-        SimpleMailMessage mensaje = new SimpleMailMessage();
-        mensaje.setTo(destinatario);
-        mensaje.setSubject(asunto);
-        mensaje.setText(cuerpo);
-        mailSender.send(mensaje);
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    envio.enviar(destinatario, asunto, cuerpo);
+                }
+            });
+        } else {
+            envio.enviar(destinatario, asunto, cuerpo);
+        }
     }
 }
