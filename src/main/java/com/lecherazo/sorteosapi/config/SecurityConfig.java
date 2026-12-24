@@ -99,15 +99,18 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.GET, "/api/sorteos", "/api/sorteos/*", "/api/sorteos/*/tablero",
                         "/api/sorteos/*/mapa", "/api/sorteos/*/verificacion", "/api/sorteos/*/sala").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/sorteos/*/sala/reaccion").permitAll() // sala en vivo, con límite por IP
+                .requestMatchers(HttpMethod.POST, "/api/sorteos/*/unirse").permitAll()         // sala gratuita: alias, sin cuenta
+                .requestMatchers(HttpMethod.GET, "/api/codigo/*", "/api/en-vivo").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/configuracion").permitAll()      // datos para pagar
 
                 // ---- Cliente autenticado (van ANTES de la regla de administrador de /api/boletos/**) ----
                 .requestMatchers(HttpMethod.GET, "/api/boletos/mis-boletos").authenticated()
-                .requestMatchers(HttpMethod.POST, "/api/boletos/comprar/*").authenticated()
-                .requestMatchers(HttpMethod.POST, "/api/boletos/reportar-pago").authenticated()
-                .requestMatchers(HttpMethod.POST, "/api/boletos/comprobante").authenticated()
-                .requestMatchers(HttpMethod.POST, "/api/boletos/*/reportar-pago").authenticated()
-                .requestMatchers("/api/cuenta", "/api/cuenta/**").authenticated()
+                // Un invitado (alias sin cuenta) solo ve sus números: no compra, no paga ni edita una cuenta
+                .requestMatchers(HttpMethod.POST, "/api/boletos/comprar/*").hasAnyRole("CLIENTE", "ADMIN")
+                .requestMatchers(HttpMethod.POST, "/api/boletos/reportar-pago").hasAnyRole("CLIENTE", "ADMIN")
+                .requestMatchers(HttpMethod.POST, "/api/boletos/comprobante").hasAnyRole("CLIENTE", "ADMIN")
+                .requestMatchers(HttpMethod.POST, "/api/boletos/*/reportar-pago").hasAnyRole("CLIENTE", "ADMIN")
+                .requestMatchers("/api/cuenta", "/api/cuenta/**").hasAnyRole("CLIENTE", "ADMIN")
 
                 // ---- Solo administrador ----
                 .requestMatchers("/api/admin/**").hasRole("ADMIN")
@@ -119,7 +122,7 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.PUT, "/api/configuracion").hasRole("ADMIN")
                 .requestMatchers(HttpMethod.POST, "/api/configuracion/qr").hasRole("ADMIN")
 
-                .anyRequest().authenticated()
+                .anyRequest().hasAnyRole("CLIENTE", "ADMIN")
             )
             .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class);
 

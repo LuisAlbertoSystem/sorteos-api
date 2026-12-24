@@ -89,12 +89,25 @@ public class Sorteo {
     /** Cuándo se calculó el resultado; la función en vivo empieza poco después, igual para todos. */
     private LocalDateTime fechaRealizado;
 
+    /** PAGADO (Yape/Plin) o GRATIS (se entra con un alias, un número por persona). */
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 10)
+    private Acceso acceso = Acceso.PAGADO;
+
+    /** Código corto para entrar desde la transmisión: /j/K7XM. */
+    @Column(nullable = false, unique = true, length = 8)
+    private String codigo;
+
     public enum Estado {
         ACTIVO, CERRADO, FINALIZADO, CANCELADO
     }
 
     public enum Metodo {
         VERIFICABLE, MANUAL
+    }
+
+    public enum Acceso {
+        PAGADO, GRATIS
     }
 
     public enum Modalidad {

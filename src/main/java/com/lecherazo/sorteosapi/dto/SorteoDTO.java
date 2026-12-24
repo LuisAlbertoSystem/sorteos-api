@@ -42,6 +42,8 @@ public class SorteoDTO {
     private LocalDateTime fechaRealizado;
     /** Todas las posiciones (premios y suplentes); solo en el detalle de un sorteo finalizado. */
     private List<ResultadoDTO> resultados = List.of();
+    private String acceso;
+    private String codigo;
 
     public static SorteoDTO fromEntity(Sorteo s, Conteos c) {
         SorteoDTO dto = new SorteoDTO();
@@ -65,13 +67,20 @@ public class SorteoDTO {
         dto.setRondaFaro(s.getRondaFaro());
         dto.setRondaFaroFecha(s.getRondaFaroFecha());
         dto.setNumeroGanador(s.getNumeroGanador());
-        dto.setGanadorNombre(s.getGanador() != null ? abreviarNombre(s.getGanador().getNombre()) : null);
+        dto.setGanadorNombre(s.getGanador() != null ? nombrePublico(s.getGanador()) : null);
+        dto.setAcceso(s.getAcceso() != null ? s.getAcceso().name() : Sorteo.Acceso.PAGADO.name());
+        dto.setCodigo(s.getCodigo());
         dto.setModalidad(s.getModalidad() != null ? s.getModalidad().name() : Sorteo.Modalidad.CLASICO.name());
         dto.setCantidadGanadores(s.getCantidadGanadores());
         dto.setSuplentes(s.getSuplentes());
         dto.setAlgoritmo(s.getAlgoritmo());
         dto.setFechaRealizado(s.getFechaRealizado());
         return dto;
+    }
+
+    /** El alias de un invitado se muestra tal cual (lo eligió para eso); un nombre real, abreviado. */
+    public static String nombrePublico(com.lecherazo.sorteosapi.model.Usuario u) {
+        return u.esInvitado() ? u.getNombre() : abreviarNombre(u.getNombre());
     }
 
     /** «Ana María Pérez» pasa a «Ana M.»: el nombre y la inicial del segundo término. */

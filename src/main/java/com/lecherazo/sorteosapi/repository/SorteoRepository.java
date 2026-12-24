@@ -32,4 +32,13 @@ public interface SorteoRepository extends JpaRepository<Sorteo, Long> {
 
     @Query("select s from Sorteo s left join fetch s.ganador where s.id = :id")
     Optional<Sorteo> buscarConGanador(@Param("id") Long id);
+
+    @Query("select s from Sorteo s left join fetch s.ganador where s.codigo = :codigo")
+    Optional<Sorteo> buscarPorCodigo(@Param("codigo") String codigo);
+
+    boolean existsByCodigo(String codigo);
+
+    /** Salas gratuitas con hora de cierre ya cumplida. */
+    @Query("select s from Sorteo s where s.estado = 'ACTIVO' and s.acceso = 'GRATIS' and s.fechaSorteo is not null and s.fechaSorteo <= :ahora")
+    List<Sorteo> gratisPorCerrar(@Param("ahora") java.time.LocalDateTime ahora);
 }

@@ -244,9 +244,9 @@ class LluviaDeNombresTest extends BaseIntegracion {
         mvc.perform(postJson("/api/sorteos/9999/sala/reaccion", null, "{\"tipo\":\"fuego\"}")).andExpect(status().isNotFound());
         mvc.perform(get("/api/sorteos/" + id + "/sala"))
                 .andExpect(jsonPath("$.reacciones[*].tipo", contains("fuego")));
-        // 40 por minuto por IP
+        // 120 por minuto por IP
         int aceptadas = 0;
-        for (int i = 0; i < 45; i++) {
+        for (int i = 0; i < 125; i++) {
             int estado = mvc.perform(postJson("/api/sorteos/" + id + "/sala/reaccion", null, "{\"tipo\":\"aplauso\"}"))
                     .andReturn().getResponse().getStatus();
             if (estado == 204) {
@@ -255,6 +255,6 @@ class LluviaDeNombresTest extends BaseIntegracion {
                 assertEquals(429, estado);
             }
         }
-        assertEquals(37, aceptadas, "40 por minuto, contando las tres peticiones anteriores");
+        assertEquals(117, aceptadas, "120 por minuto, contando las tres peticiones anteriores");
     }
 }

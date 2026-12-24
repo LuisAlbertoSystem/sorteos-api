@@ -8,6 +8,8 @@ import com.lecherazo.sorteosapi.dto.SorteoDTO;
 import com.lecherazo.sorteosapi.dto.SorteoDTO.Conteos;
 import com.lecherazo.sorteosapi.dto.TableroDTO;
 import com.lecherazo.sorteosapi.dto.VerificacionDTO;
+import com.lecherazo.sorteosapi.envivo.AjustesService;
+import com.lecherazo.sorteosapi.envivo.EnVivoDTO;
 import com.lecherazo.sorteosapi.exception.Conflicto;
 import com.lecherazo.sorteosapi.exception.NoEncontrado;
 import com.lecherazo.sorteosapi.exception.ReglaNegocio;
@@ -47,11 +49,27 @@ public class SorteoService {
     private final Clock reloj;
     private final ConteosSorteo conteos;
     private final ResultadoSorteoRepository resultadoRepository;
+    private final AjustesService ajustes;
+    private org.springframework.context.ApplicationEventPublisher eventos;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void eventos(org.springframework.context.ApplicationEventPublisher eventos) {
+        this.eventos = eventos;
+    }
+
+    private void avisar(Long id) {
+        if (eventos != null) {
+            eventos.publishEvent(new com.lecherazo.sorteosapi.sala.SorteoCambiado(id));
+        }
+    }
+    private static final String LETRAS_CODIGO = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    private final java.security.SecureRandom azar = new java.security.SecureRandom();
 
     public SorteoService(SorteoRepository sorteoRepository, BoletoRepository boletoRepository,
                          EmailService emailService, AlmacenImagenes almacenImagenes,
                          AuditoriaService auditoriaService, Clock reloj, ConteosSorteo conteos,
-                         ResultadoSorteoRepository resultadoRepository) {
+                         ResultadoSorteoRepository resultadoRepository, AjustesService ajustes) {
+        this.ajustes = ajustes;
         this.resultadoRepository = resultadoRepository;
         this.sorteoRepository = sorteoRepository;
         this.boletoRepository = boletoRepository;
@@ -81,6 +99,14 @@ public class SorteoService {
         return dto;
     }
 
+    @Transactional(readOnly = true)
+    public SorteoDTO porCodigo(String codigo) {
+        String c = codigo == null ? "" : codigo.trim().toUpperCase(java.util.Locale.ROOT);
+        Sorteo s = sorteoRepository.buscarPorCodigo(c)
+                .orElseThrow(() -> new NoEncontrado("No hay ninguna sala con el código " + c));
+        return SorteoDTO.fromEntity(s, conteos.de(s.getId()));
+    }
+
     /** Premios y suplentes con el nombre abreviado; vacío mientras el sorteo no termina. */
     @Transactional(readOnly = true)
     public List<ResultadoDTO> resultadosPublicos(Sorteo s) {
@@ -89,11 +115,11 @@ public class SorteoService {
         }
         if (s.getModalidad() != Sorteo.Modalidad.LLUVIA) {
             return s.getGanador() == null || s.getNumeroGanador() == null ? List.of()
-                    : List.of(new ResultadoDTO(1, s.getNumeroGanador(), SorteoDTO.abreviarNombre(s.getGanador().getNombre()), true));
+                    : List.of(new ResultadoDTO(1, s.getNumeroGanador(), SorteoDTO.nombrePublico(s.getGanador()), true));
         }
         return resultadoRepository.delSorteo(s.getId()).stream()
                 .map(r -> new ResultadoDTO(r.getPosicion(), r.getNumero(),
-                        SorteoDTO.abreviarNombre(r.getUsuario().getNombre()), r.getPosicion() <= s.getCantidadGanadores()))
+                        SorteoDTO.nombrePublico(r.getUsuario()), r.getPosicion() <= s.getCantidadGanadores()))
                 .toList();
     }
 
@@ -162,10 +188,14 @@ public class SorteoService {
         copiarDatos(sorteo, dto);
         aplicarModalidad(sorteo, dto);
         sorteo.setMaxPorPersona(dto.getMaxPorPersona() != null ? dto.getMaxPorPersona() : MAX_POR_PERSONA_DEFECTO);
+        aplicarAcceso(sorteo, dto);
+        exigirHabilitado(sorteo);
+        sorteo.setCodigo(codigoNuevo());
         sorteo.setEstado(Sorteo.Estado.ACTIVO);
         sorteo.setMetodo(Sorteo.Metodo.VERIFICABLE);
 
         Sorteo guardado = sorteoRepository.save(sorteo);
+        avisar(guardado.getId());
         boletoRepository.crearNumeros(guardado.getId(), 0, dto.getTotalNumeros());
         auditoriaService.registrar(correoAdmin, "SORTEO_CREADO", guardado.getId() + " " + guardado.getTitulo());
         return SorteoDTO.fromEntity(guardado, new Conteos(0, 0, dto.getTotalNumeros()));
@@ -179,7 +209,9 @@ public class SorteoService {
         }
         validarTotal(dto.getTotalNumeros());
 
-        boolean cambiaPrecio = sorteo.getPrecioPorNumero().compareTo(dto.getPrecioPorNumero()) != 0;
+        boolean cambiaPrecio = sorteo.getAcceso() == Sorteo.Acceso.PAGADO
+                && !"GRATIS".equals(dto.getAcceso())
+                && sorteo.getPrecioPorNumero().compareTo(dto.getPrecioPorNumero()) != 0;
         if (cambiaPrecio && boletoRepository.contarOcupados(id) > 0) {
             throw new Conflicto("No puedes cambiar el precio: ya hay números reservados o vendidos");
         }
@@ -209,7 +241,13 @@ public class SorteoService {
         if (dto.getMaxPorPersona() != null) {
             sorteo.setMaxPorPersona(dto.getMaxPorPersona());
         }
+        Sorteo.Acceso accesoAntes = sorteo.getAcceso();
+        aplicarAcceso(sorteo, dto);
+        if (sorteo.getAcceso() != accesoAntes && boletoRepository.contarOcupados(id) > 0) {
+            throw new Conflicto("No puedes cambiar entre gratis y de pago: ya hay números ocupados");
+        }
         Sorteo guardado = sorteoRepository.save(sorteo);
+        avisar(guardado.getId());
         auditoriaService.registrar(correoAdmin, "SORTEO_EDITADO", id + " " + guardado.getTitulo());
         return SorteoDTO.fromEntity(guardado, conteos.de(id));
     }
@@ -219,6 +257,7 @@ public class SorteoService {
         Sorteo sorteo = buscarEntidad(id);
         sorteo.setImagenUrl(almacenImagenes.guardar(archivo, "sorteo_" + id));
         Sorteo guardado = sorteoRepository.save(sorteo);
+        avisar(guardado.getId());
         auditoriaService.registrar(correoAdmin, "SORTEO_IMAGEN", "sorteo " + id);
         return SorteoDTO.fromEntity(guardado, conteos.de(id));
     }
@@ -231,6 +270,7 @@ public class SorteoService {
         }
         boletoRepository.borrarDelSorteo(id);
         sorteoRepository.delete(sorteo);
+        avisar(id);
         auditoriaService.registrar(correoAdmin, "SORTEO_ELIMINADO", "id " + id + " " + sorteo.getTitulo());
     }
 
@@ -264,7 +304,9 @@ public class SorteoService {
                         + "\". Tus números reservados sin pagar (" + nums + ") quedaron libres y no participan."));
 
         LocalDateTime ahora = LocalDateTime.now(reloj);
-        long ronda = AlgoritmoLecherazos.rondaDesdeInstante(reloj.instant().plusSeconds(60));
+        // En una sala gratuita en vivo se espera menos: igual es una ronda futura que nadie conoce
+        long espera = sorteo.getAcceso() == Sorteo.Acceso.GRATIS ? 30 : 60;
+        long ronda = AlgoritmoLecherazos.rondaDesdeInstante(reloj.instant().plusSeconds(espera));
         // El algoritmo se fija aquí y ya no cambia: v2 saca varias posiciones de un mismo sorteo
         boolean lluvia = sorteo.getModalidad() == Sorteo.Modalidad.LLUVIA;
         sorteo.setAlgoritmo(lluvia ? AlgoritmoLecherazos.NOMBRE_V2 : AlgoritmoLecherazos.NOMBRE);
@@ -276,6 +318,7 @@ public class SorteoService {
         sorteo.setMetodo(Sorteo.Metodo.VERIFICABLE);
         sorteo.setEstado(Sorteo.Estado.CERRADO);
         Sorteo guardado = sorteoRepository.save(sorteo);
+        avisar(guardado.getId());
 
         auditoriaService.registrar(correoAdmin, "SORTEO_CERRADO", id + " " + sorteo.getTitulo() + ": " + numeros.size()
                 + " participantes, ronda " + ronda + ", hash " + sorteo.getHashParticipantes());
@@ -310,6 +353,7 @@ public class SorteoService {
         sorteo.setGanador(ganador);
         sorteo.setNumeroGanador(dto.getNumeroGanador());
         Sorteo guardado = sorteoRepository.save(sorteo);
+        avisar(guardado.getId());
 
         avisarGanador(ganador, sorteo.getTitulo(), dto.getNumeroGanador());
         auditoriaService.registrar(correoAdmin, "SORTEO_FINALIZADO",
@@ -370,6 +414,72 @@ public class SorteoService {
             throw new ReglaNegocio("No puede haber más premios (" + sorteo.getCantidadGanadores()
                     + ") que números (" + sorteo.getTotalNumeros() + ")");
         }
+    }
+
+    /** Una sala nueva con los mismos datos, lista para la siguiente partida. */
+    @Transactional
+    public SorteoDTO duplicar(Long id, String correoAdmin) {
+        Sorteo o = buscarEntidad(id);
+        Sorteo n = new Sorteo();
+        n.setTitulo(o.getTitulo());
+        n.setDescripcion(o.getDescripcion());
+        n.setPremio(o.getPremio());
+        n.setBases(o.getBases());
+        n.setImagenUrl(o.getImagenUrl());
+        n.setTotalNumeros(o.getTotalNumeros());
+        n.setPrecioPorNumero(o.getPrecioPorNumero());
+        n.setMaxPorPersona(o.getMaxPorPersona());
+        n.setModalidad(o.getModalidad());
+        n.setCantidadGanadores(o.getCantidadGanadores());
+        n.setSuplentes(o.getSuplentes());
+        n.setAcceso(o.getAcceso());
+        n.setEstado(Sorteo.Estado.ACTIVO);
+        n.setMetodo(Sorteo.Metodo.VERIFICABLE);
+        n.setCodigo(codigoNuevo());
+        exigirHabilitado(n);
+        Sorteo guardado = sorteoRepository.save(n);
+        boletoRepository.crearNumeros(guardado.getId(), 0, guardado.getTotalNumeros());
+        auditoriaService.registrar(correoAdmin, "SORTEO_DUPLICADO", id + " -> " + guardado.getId());
+        return SorteoDTO.fromEntity(guardado, new Conteos(0, 0, guardado.getTotalNumeros()));
+    }
+
+    /** GRATIS: precio 0 y un número por persona. PAGADO: precio mayor a 0. */
+    private void aplicarAcceso(Sorteo sorteo, SorteoCreateDTO dto) {
+        if (dto.getAcceso() != null) {
+            sorteo.setAcceso(Sorteo.Acceso.valueOf(dto.getAcceso()));
+        }
+        if (sorteo.getAcceso() == Sorteo.Acceso.GRATIS) {
+            sorteo.setPrecioPorNumero(BigDecimal.ZERO.setScale(2));
+            sorteo.setMaxPorPersona(1);
+        } else if (sorteo.getPrecioPorNumero().signum() <= 0) {
+            throw new ReglaNegocio("El precio debe ser mayor a 0 en un sorteo de pago");
+        }
+    }
+
+    private void exigirHabilitado(Sorteo s) {
+        EnVivoDTO a = ajustes.publico();
+        if (s.getModalidad() == Sorteo.Modalidad.LLUVIA && !a.juegoLluvia()
+                || s.getModalidad() == Sorteo.Modalidad.CLASICO && !a.juegoClasico()) {
+            throw new Conflicto("Esa modalidad está desactivada en los ajustes");
+        }
+        if (s.getAcceso() == Sorteo.Acceso.GRATIS && !a.salasGratis()) {
+            throw new Conflicto("Las salas gratuitas están desactivadas en los ajustes");
+        }
+    }
+
+    private String codigoNuevo() {
+        for (int largo = 4; largo <= 8; largo++) {
+            for (int intento = 0; intento < 20; intento++) {
+                StringBuilder sb = new StringBuilder();
+                for (int i = 0; i < largo; i++) {
+                    sb.append(LETRAS_CODIGO.charAt(azar.nextInt(LETRAS_CODIGO.length())));
+                }
+                if (!sorteoRepository.existsByCodigo(sb.toString())) {
+                    return sb.toString();
+                }
+            }
+        }
+        throw new IllegalStateException("No se pudo generar un código libre");
     }
 
     private void copiarDatos(Sorteo sorteo, SorteoCreateDTO dto) {

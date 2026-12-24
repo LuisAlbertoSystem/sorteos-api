@@ -77,6 +77,11 @@ public class SorteoController {
         return ResponseEntity.noContent().build();
     }
 
+    @PostMapping("/{id}/duplicar")
+    public ResponseEntity<SorteoDTO> duplicar(@PathVariable Long id, Authentication auth) {
+        return ResponseEntity.status(201).body(sorteoService.duplicar(id, auth.getName()));
+    }
+
     @PostMapping("/{id}/cerrar")
     public SorteoDTO cerrar(@PathVariable Long id, Authentication auth) {
         return sorteoService.cerrar(id, auth.getName());
