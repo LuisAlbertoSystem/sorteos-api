@@ -31,7 +31,8 @@ public class SalaController {
     public SalaDTO sala(@PathVariable Long id, @RequestParam(name = "v", required = false) String v,
                         @RequestParam(name = "lista", required = false) String lista, HttpServletRequest request) {
         // Amplio: detrás de la IP de un operador móvil puede haber cientos de espectadores
-        limitador.verificar("sala", ClienteIp.de(request), 600, Duration.ofMinutes(1));
+        // Amplio: muchos celulares comparten IP (CGNAT de los operadores) y la respuesta sale de memoria
+        limitador.verificar("sala", ClienteIp.de(request), 2400, Duration.ofMinutes(1));
         String visitante = v != null && VISITANTE.matcher(v).matches() ? v : null;
         return salaService.sala(id, visitante, lista != null && lista.length() <= 40 ? lista : null);
     }
