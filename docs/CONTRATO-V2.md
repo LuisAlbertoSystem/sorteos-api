@@ -40,17 +40,21 @@ vendidos, reservados, disponibles,          // conteos agregados en BD
 estado, metodo ("VERIFICABLE" | "MANUAL"),
 fechaSorteo,                                 // fecha anunciada
 fechaCierre, rondaFaro, rondaFaroFecha,      // al cerrar ventas
-numeroGanador, ganadorNombre                 // ganadorNombre abreviado: "Ana M."
+numeroGanador, ganadorNombre,                // ganadorNombre abreviado: "Ana M."
+modalidad ("CLASICO" | "LLUVIA"), cantidadGanadores, suplentes,
+algoritmo ("lecherazos-v1" | "lecherazos-v2"),  // se fija al cerrar
+fechaRealizado,                              // cuándo se calculó el resultado
+resultados: [{posicion, numero, nombre, premio}]  // solo en GET /{id} y FINALIZADO; nombre abreviado
 ```
 
 - `GET /api/sorteos`, `GET /api/sorteos/{id}`: públicos.
 - `GET /api/sorteos/{id}/mapa` (público) → `{ total, estados }`. `estados` es un texto de largo `total`; el carácter i es el estado del número i: `D` disponible, `R` reservado (con o sin código), `V` vendido.
 - `GET /api/sorteos/{id}/tablero`: se mantiene por compatibilidad.
-- `POST /api/sorteos` (admin) `SorteoCreateDTO {titulo, descripcion?, premio?, bases?, totalNumeros, precioPorNumero, maxPorPersona? (1..100, por defecto 10), fechaSorteo?}`.
-- `PUT /api/sorteos/{id}` (admin): solo en ACTIVO. No se puede cambiar el precio si hay números reservados o vendidos (409).
+- `POST /api/sorteos` (admin) `SorteoCreateDTO {titulo, descripcion?, premio?, bases?, totalNumeros, precioPorNumero, maxPorPersona? (1..100, por defecto 10), fechaSorteo?, modalidad? ("CLASICO" por defecto | "LLUVIA"), cantidadGanadores? (1..20), suplentes? (0..10)}`. El clásico siempre queda con 1 ganador y 0 suplentes. La Lluvia, por defecto, 3 premios y 2 suplentes; no puede tener más premios que números (400).
+- `PUT /api/sorteos/{id}` (admin): solo en ACTIVO. No se puede cambiar el precio, la modalidad, los premios ni los suplentes si hay números reservados o vendidos (409). Si no se envía `modalidad`, se conserva.
 - `POST /api/sorteos/{id}/cerrar` (admin): solo ACTIVO. Si hay pagos reportados sin confirmar → 409 «Confirma o libera los N pagos pendientes antes de cerrar». Libera las reservas sin código y avisa por correo. Si no hay ningún vendido → 400. Congela la lista, calcula `hashParticipantes`, fija `rondaFaro = roundAtOrAfter(ahora + 60 s)` y pasa a CERRADO.
-- `POST /api/sorteos/{id}/sortear` (admin): solo CERRADO y solo si la ronda ya se emitió (si no, 409 «La señal del faro llega en N s»). Si el faro no responde o sus servidores se contradicen: 503 con un mensaje (el sorteo sigue CERRADO y se puede reintentar). Además, una tarea programada cada 20 s sortea sola los CERRADO cuya ronda ya pasó. Pasa a FINALIZADO, guarda el ganador y le envía un correo.
-- `POST /api/sorteos/{id}/finalizar` `{numeroGanador}` (admin): modo manual, se mantiene. Guarda `metodo=MANUAL`. Solo desde ACTIVO o CERRADO.
+- `POST /api/sorteos/{id}/sortear` (admin): solo CERRADO y solo si la ronda ya se emitió (si no, 409 «La señal del faro llega en N s»). Si el faro no responde o sus servidores se contradicen: 503 con un mensaje (el sorteo sigue CERRADO y se puede reintentar). Además, una tarea programada cada 5 s sortea sola los CERRADO cuya ronda ya pasó. Pasa a FINALIZADO, guarda el ganador y le envía un correo.
+- `POST /api/sorteos/{id}/finalizar` `{numeroGanador}` (admin): modo manual, se mantiene. Guarda `metodo=MANUAL`. Solo desde ACTIVO o CERRADO. En la Lluvia de nombres no existe (409): solo se sortea con el faro.
 - `POST /api/sorteos/{id}/cancelar`, `DELETE`, `POST /{id}/imagen`: como hoy (cancelar también desde CERRADO).
 - `GET /api/sorteos/{id}/verificacion` (público; `numeros`, `hashParticipantes` y `rondaFaro` solo en CERRADO/FINALIZADO, antes vienen `[]`/null) →
 ```
@@ -60,7 +64,9 @@ numeroGanador, ganadorNombre                 // ganadorNombre abreviado: "Ana M.
   cadenaFaro: "52db9ba70e0cc0f6eaf7803dd07447a1f5477735fd3f661792ba94600c84e971",
   rondaFaro, rondaFaroFecha,
   aleatoriedad, firma,             // hex, del faro (null hasta sortear)
-  intentos, indiceGanador, numeroGanador }
+  intentos, indiceGanador, numeroGanador,
+  modalidad, cantidadGanadores, suplentes,
+  posiciones: [{posicion, numero, indice, intentos}] }   // solo lecherazos-v2 y FINALIZADO
 ```
 
 ### Algoritmo `lecherazos-v1` (lo recalcula el navegador; tiene que coincidir byte a byte)
@@ -72,9 +78,23 @@ numeroGanador, ganadorNombre                 // ganadorNombre abreviado: "Ana M.
 
 Aclaraciones (implementadas y probadas): `bytes(aleatoriedad)` son los 32 bytes que resultan de **decodificar el hexadecimal** (no los caracteres ASCII). `sha256(firma)` también se calcula sobre los bytes de la firma decodificada. `numeros` va ascendente y sin repetidos. Vector fijo de pruebas: `sorteoId=7`, `numeros=[0,3,5,8,13,21,34,55,89,144]`, `aleatoriedad=9e8c1d6b4a2f0e3c5b7a9d1f2e4c6b8a0d2f4e6c8b1a3d5f7e9c0b2a4d6f8e1c`, `rondaFaro=12345678` → `hashParticipantes=914b37ec43e52cfdfcb569c31452f51175197609bd2e5e9e8faacaba958c7f1d`, `intentos=1`, `indiceGanador=5`, `numeroGanador=21`.
 
+### Algoritmo `lecherazos-v2` (Lluvia de nombres: varias posiciones del mismo sorteo)
+
+1. `texto = "lecherazos-v2|participantes|" + sorteoId + "\n" + numeros.join("\n")`; `hashParticipantes = sha256hex(texto)`. El faro y la aleatoriedad, igual que v1.
+2. `restantes = numeros` (ascendentes). Para `k = 1, 2, …, P` con `P = min(cantidadGanadores + suplentes, numeros.length)`: `N = restantes.length`; para `intento = 0,1,2…`: `x = HMAC-SHA256(bytes(aleatoriedad), "lecherazos-v2|" + sorteoId + "|" + hashParticipantes + "|" + rondaFaro + "|" + k + "|" + intento)`, con el mismo rechazo de módulo que v1. `indice = x mod N`, la posición `k` es `restantes[indice]` y se retira de `restantes` antes del paso siguiente.
+3. Las posiciones `1..cantidadGanadores` son premios; las siguientes, suplentes (reciben un premio solo si otro no se entrega). Agregar suplentes no cambia los premios: las primeras posiciones son las mismas.
+4. El resultado se guarda en `resultados_sorteo`, que la base de datos no deja modificar ni borrar. La posición 1 queda también en `numeroGanador`/`ganadorNombre`.
+
+Vector fijo (comprobado con una implementación independiente en Python): `sorteoId=7`, los mismos `numeros`, `aleatoriedad` y `rondaFaro` que v1, `P=5` → `hashParticipantes=edefeb1cfb295265eac3001c98c617f591c11485c973f91a49d538f602998fe4`, posiciones `(k, indice, numero, intentos)` = `(1,5,21,1) (2,8,144,1) (3,5,34,1) (4,0,0,1) (5,4,55,1)`.
+
+### Sala en vivo (pública, sin cuenta)
+
+- `GET /api/sorteos/{id}/sala?v={visitante}` → `{ sorteoId, titulo, premio, modalidad, estado, cantidadGanadores, suplentes, ahoraMs, rondaFaro, rondaFaroMs, inicioFuncionMs, personas, numeros, gotas: [{nombre, numeros}], resultados: [{posicion, numero, nombre, premio}], espectadores, reacciones: [{id, tipo}] }`. Tiempos en ms desde 1970 (UTC); `ahoraMs` sirve para corregir el reloj del navegador. `gotas` (hasta 400 personas, nombre abreviado y cuántos números tiene) solo cuando la lista está congelada (CERRADO o FINALIZADO). `inicioFuncionMs = fechaRealizado + 3 s`: la función de la lluvia es un guion puro del tiempo transcurrido desde ese instante, así que todos ven lo mismo y quien llega tarde entra en el punto correcto. `v` es un identificador al azar del navegador (`[A-Za-z0-9-]{8,40}`), solo para contar espectadores de los últimos 20 s. Nada de esto se guarda en la base.
+- `POST /api/sorteos/{id}/sala/reaccion` `{tipo}` con `tipo` en `aplauso | fuego | corazon | sorpresa | suerte` → 204. Las reacciones de los últimos 8 s vuelven en `reacciones`.
+
 ## Boletos
 
-`BoletoDTO` (lo de hoy, más): `expiraEn` (fechaCompra + minutos de reserva, null si no aplica), `fechaReporte`, `tieneComprobante`, `sorteoEstado`, `ganador` (bool).
+`BoletoDTO` (lo de hoy, más): `expiraEn` (fechaCompra + minutos de reserva, null si no aplica), `fechaReporte`, `tieneComprobante`, `sorteoEstado`, `ganador` (bool; en la Lluvia, cualquier premio), `posicion` (si el número salió), `suplente` (bool).
 
 - `POST /api/boletos/comprar/{sorteoId}`, cuerpo opcional `{cantidad?: int, numeros?: int[]}`. Sin cuerpo, se reserva 1 al azar. Si vienen `numeros`, se reservan exactamente esos y, si alguno no está libre → 409 «El número 23 ya no está disponible». Al azar usa `FOR UPDATE SKIP LOCKED` sobre filas DISPONIBLE (nunca bloquea todo el sorteo). Para evitar condiciones de carrera, bloquea la fila del usuario.
   - Límites: reservados+vendidos del usuario en el sorteo + nuevos ≤ `maxPorPersona` (409 «Puedes tener hasta N números en este sorteo»). Reservas sin código del usuario en todos los sorteos ≤ `app.reserva.max-sin-pagar` (10).
@@ -100,6 +120,8 @@ Aclaraciones (implementadas y probadas): `bytes(aleatoriedad)` son los 32 bytes 
 | confirmar-recuperacion | 20 / h por IP |
 | comprar | 20 / 10 min por usuario (cuenta todo intento, también los rechazados) |
 | reportar-pago y comprobante | 20 / 10 min por usuario |
+| sala en vivo (GET) | 120 / min por IP |
+| reacción en la sala | 40 / min por IP |
 
 ## Despliegue
 

@@ -97,7 +97,8 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.POST, "/api/usuarios").permitAll()          // registro
                 .requestMatchers("/uploads/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/sorteos", "/api/sorteos/*", "/api/sorteos/*/tablero",
-                        "/api/sorteos/*/mapa", "/api/sorteos/*/verificacion").permitAll()
+                        "/api/sorteos/*/mapa", "/api/sorteos/*/verificacion", "/api/sorteos/*/sala").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/sorteos/*/sala/reaccion").permitAll() // sala en vivo, con límite por IP
                 .requestMatchers(HttpMethod.GET, "/api/configuracion").permitAll()      // datos para pagar
 
                 // ---- Cliente autenticado (van ANTES de la regla de administrador de /api/boletos/**) ----

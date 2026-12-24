@@ -5,6 +5,7 @@ import lombok.Data;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Data
 public class SorteoDTO {
@@ -34,6 +35,13 @@ public class SorteoDTO {
     private LocalDateTime rondaFaroFecha;
     private Integer numeroGanador;
     private String ganadorNombre;
+    private String modalidad;
+    private Integer cantidadGanadores;
+    private Integer suplentes;
+    private String algoritmo;
+    private LocalDateTime fechaRealizado;
+    /** Todas las posiciones (premios y suplentes); solo en el detalle de un sorteo finalizado. */
+    private List<ResultadoDTO> resultados = List.of();
 
     public static SorteoDTO fromEntity(Sorteo s, Conteos c) {
         SorteoDTO dto = new SorteoDTO();
@@ -58,6 +66,11 @@ public class SorteoDTO {
         dto.setRondaFaroFecha(s.getRondaFaroFecha());
         dto.setNumeroGanador(s.getNumeroGanador());
         dto.setGanadorNombre(s.getGanador() != null ? abreviarNombre(s.getGanador().getNombre()) : null);
+        dto.setModalidad(s.getModalidad() != null ? s.getModalidad().name() : Sorteo.Modalidad.CLASICO.name());
+        dto.setCantidadGanadores(s.getCantidadGanadores());
+        dto.setSuplentes(s.getSuplentes());
+        dto.setAlgoritmo(s.getAlgoritmo());
+        dto.setFechaRealizado(s.getFechaRealizado());
         return dto;
     }
 

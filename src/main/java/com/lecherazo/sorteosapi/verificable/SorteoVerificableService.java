@@ -4,8 +4,10 @@ import com.lecherazo.sorteosapi.dto.SorteoDTO;
 import com.lecherazo.sorteosapi.exception.Conflicto;
 import com.lecherazo.sorteosapi.exception.NoEncontrado;
 import com.lecherazo.sorteosapi.model.Boleto;
+import com.lecherazo.sorteosapi.model.ResultadoSorteo;
 import com.lecherazo.sorteosapi.model.Sorteo;
 import com.lecherazo.sorteosapi.repository.BoletoRepository;
+import com.lecherazo.sorteosapi.repository.ResultadoSorteoRepository;
 import com.lecherazo.sorteosapi.repository.SorteoRepository;
 import com.lecherazo.sorteosapi.service.AuditoriaService;
 import com.lecherazo.sorteosapi.service.ConteosSorteo;
@@ -17,6 +19,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -34,10 +38,13 @@ public class SorteoVerificableService {
     private final ConteosSorteo conteos;
     private final Clock reloj;
     private final TransactionTemplate transaccion;
+    private final ResultadoSorteoRepository resultadoRepository;
 
     public SorteoVerificableService(SorteoRepository sorteoRepository, BoletoRepository boletoRepository,
                                     ClienteFaro faro, AuditoriaService auditoriaService, EmailService emailService,
-                                    ConteosSorteo conteos, Clock reloj, PlatformTransactionManager gestor) {
+                                    ConteosSorteo conteos, Clock reloj, PlatformTransactionManager gestor,
+                                    ResultadoSorteoRepository resultadoRepository) {
+        this.resultadoRepository = resultadoRepository;
         this.sorteoRepository = sorteoRepository;
         this.boletoRepository = boletoRepository;
         this.faro = faro;
@@ -79,9 +86,17 @@ public class SorteoVerificableService {
         }
 
         List<Integer> numeros = boletoRepository.numerosVendidos(id);
-        String hash = AlgoritmoLecherazos.hashParticipantes(id, numeros);
+        boolean v2 = AlgoritmoLecherazos.NOMBRE_V2.equals(sorteo.getAlgoritmo());
+        String hash = v2 ? AlgoritmoLecherazos.hashParticipantesV2(id, numeros)
+                : AlgoritmoLecherazos.hashParticipantes(id, numeros);
         if (!hash.equals(sorteo.getHashParticipantes())) {
             throw new Conflicto("La lista de participantes cambió después del cierre: no se puede sortear");
+        }
+        sorteo.setAleatoriedad(valor.aleatoriedad());
+        sorteo.setFirma(valor.firma());
+        sorteo.setFechaRealizado(LocalDateTime.now(reloj));
+        if (v2) {
+            return aplicarPosiciones(sorteo, numeros, hash, valor, actor);
         }
 
         var resultado = AlgoritmoLecherazos.derivarGanador(id, hash, valor.ronda(), valor.aleatoriedad(), numeros.size());
@@ -89,8 +104,6 @@ public class SorteoVerificableService {
         Boleto boleto = boletoRepository.buscarConUsuario(id, numeroGanador)
                 .orElseThrow(() -> new IllegalStateException("El número ganador " + numeroGanador + " no tiene comprador"));
 
-        sorteo.setAleatoriedad(valor.aleatoriedad());
-        sorteo.setFirma(valor.firma());
         sorteo.setIntentos(resultado.intentos());
         sorteo.setIndiceGanador(resultado.indice());
         sorteo.setNumeroGanador(numeroGanador);
@@ -107,6 +120,62 @@ public class SorteoVerificableService {
 
         auditoriaService.registrar(actor, "SORTEO_REALIZADO", id + " " + sorteo.getTitulo() + " ronda " + valor.ronda()
                 + " ganador nº " + numeroGanador + " (índice " + resultado.indice() + ", intentos " + resultado.intentos() + ")");
+        return SorteoDTO.fromEntity(guardado, conteos.de(id));
+    }
+
+    /**
+     * lecherazos-v2: premios y suplentes en orden. Si se vendieron menos números que posiciones,
+     * salen todos los que hay (primero los premios).
+     */
+    private SorteoDTO aplicarPosiciones(Sorteo sorteo, List<Integer> numeros, String hash, ValorFaro valor, String actor) {
+        long id = sorteo.getId();
+        int premios = sorteo.getCantidadGanadores();
+        int total = Math.min(premios + sorteo.getSuplentes(), numeros.size());
+        List<AlgoritmoLecherazos.Posicion> posiciones = AlgoritmoLecherazos.derivarPosiciones(
+                id, hash, valor.ronda(), valor.aleatoriedad(), numeros, total);
+
+        List<ResultadoSorteo> filas = new ArrayList<>();
+        for (AlgoritmoLecherazos.Posicion p : posiciones) {
+            Boleto boleto = boletoRepository.buscarConUsuario(id, p.numero())
+                    .orElseThrow(() -> new IllegalStateException("El número " + p.numero() + " no tiene comprador"));
+            ResultadoSorteo fila = new ResultadoSorteo();
+            fila.setSorteo(sorteo);
+            fila.setPosicion(p.posicion());
+            fila.setNumero(p.numero());
+            fila.setUsuario(boleto.getUsuario());
+            fila.setIndice(p.indice());
+            fila.setIntentos(p.intentos());
+            filas.add(fila);
+        }
+        resultadoRepository.saveAll(filas);
+
+        // El primer premio queda también en los campos del ganador, como en el clásico
+        ResultadoSorteo primero = filas.get(0);
+        sorteo.setIntentos(primero.getIntentos());
+        sorteo.setIndiceGanador(primero.getIndice());
+        sorteo.setNumeroGanador(primero.getNumero());
+        sorteo.setGanador(primero.getUsuario());
+        sorteo.setMetodo(Sorteo.Metodo.VERIFICABLE);
+        sorteo.setEstado(Sorteo.Estado.FINALIZADO);
+        Sorteo guardado = sorteoRepository.save(sorteo);
+
+        for (ResultadoSorteo f : filas) {
+            boolean premio = f.getPosicion() <= premios;
+            String asunto = premio ? "¡Ganaste en " + sorteo.getTitulo() + "!" : "Quedaste de suplente en " + sorteo.getTitulo();
+            String cuerpo = "Hola " + f.getUsuario().getNombre() + ",\n\n" + (premio
+                    ? "¡Felicidades! Tu número " + f.getNumero() + " salió en el puesto " + f.getPosicion()
+                    + " de la Lluvia de nombres \"" + sorteo.getTitulo() + "\".\n\n"
+                    + "Nos pondremos en contacto contigo pronto para coordinar la entrega de tu premio."
+                    : "Tu número " + f.getNumero() + " salió como suplente n.º " + (f.getPosicion() - premios)
+                    + " en \"" + sorteo.getTitulo() + "\". Si algún premio no se entrega, te avisaremos.")
+                    + "\n\nEl sorteo es verificable: cualquiera puede recalcularlo en la página del sorteo.";
+            emailService.enviar(f.getUsuario().getCorreo(), asunto, cuerpo);
+        }
+
+        String detalle = filas.stream().map(f -> f.getPosicion() + ":" + f.getNumero())
+                .collect(java.util.stream.Collectors.joining(", "));
+        auditoriaService.registrar(actor, "SORTEO_REALIZADO", id + " " + sorteo.getTitulo() + " ronda " + valor.ronda()
+                + " (lecherazos-v2, " + premios + " premios) posiciones " + detalle);
         return SorteoDTO.fromEntity(guardado, conteos.de(id));
     }
 }

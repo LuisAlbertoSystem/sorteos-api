@@ -2,6 +2,7 @@ package com.lecherazo.sorteosapi.service;
 
 import com.lecherazo.sorteosapi.dto.FinalizarSorteoDTO;
 import com.lecherazo.sorteosapi.dto.MapaDTO;
+import com.lecherazo.sorteosapi.dto.ResultadoDTO;
 import com.lecherazo.sorteosapi.dto.SorteoCreateDTO;
 import com.lecherazo.sorteosapi.dto.SorteoDTO;
 import com.lecherazo.sorteosapi.dto.SorteoDTO.Conteos;
@@ -11,9 +12,11 @@ import com.lecherazo.sorteosapi.exception.Conflicto;
 import com.lecherazo.sorteosapi.exception.NoEncontrado;
 import com.lecherazo.sorteosapi.exception.ReglaNegocio;
 import com.lecherazo.sorteosapi.model.Boleto;
+import com.lecherazo.sorteosapi.model.ResultadoSorteo;
 import com.lecherazo.sorteosapi.model.Sorteo;
 import com.lecherazo.sorteosapi.model.Usuario;
 import com.lecherazo.sorteosapi.repository.BoletoRepository;
+import com.lecherazo.sorteosapi.repository.ResultadoSorteoRepository;
 import com.lecherazo.sorteosapi.repository.SorteoRepository;
 import com.lecherazo.sorteosapi.verificable.AlgoritmoLecherazos;
 import org.springframework.stereotype.Service;
@@ -33,6 +36,8 @@ public class SorteoService {
 
     private static final int MAX_NUMEROS = 100_000;
     private static final int MAX_POR_PERSONA_DEFECTO = 10;
+    static final int GANADORES_LLUVIA_DEFECTO = 3;
+    static final int SUPLENTES_LLUVIA_DEFECTO = 2;
 
     private final SorteoRepository sorteoRepository;
     private final BoletoRepository boletoRepository;
@@ -41,10 +46,13 @@ public class SorteoService {
     private final AuditoriaService auditoriaService;
     private final Clock reloj;
     private final ConteosSorteo conteos;
+    private final ResultadoSorteoRepository resultadoRepository;
 
     public SorteoService(SorteoRepository sorteoRepository, BoletoRepository boletoRepository,
                          EmailService emailService, AlmacenImagenes almacenImagenes,
-                         AuditoriaService auditoriaService, Clock reloj, ConteosSorteo conteos) {
+                         AuditoriaService auditoriaService, Clock reloj, ConteosSorteo conteos,
+                         ResultadoSorteoRepository resultadoRepository) {
+        this.resultadoRepository = resultadoRepository;
         this.sorteoRepository = sorteoRepository;
         this.boletoRepository = boletoRepository;
         this.emailService = emailService;
@@ -68,7 +76,25 @@ public class SorteoService {
     public SorteoDTO buscarPorId(Long id) {
         Sorteo s = sorteoRepository.buscarConGanador(id)
                 .orElseThrow(() -> new NoEncontrado("Sorteo no encontrado con id " + id));
-        return SorteoDTO.fromEntity(s, conteos.de(id));
+        SorteoDTO dto = SorteoDTO.fromEntity(s, conteos.de(id));
+        dto.setResultados(resultadosPublicos(s));
+        return dto;
+    }
+
+    /** Premios y suplentes con el nombre abreviado; vacío mientras el sorteo no termina. */
+    @Transactional(readOnly = true)
+    public List<ResultadoDTO> resultadosPublicos(Sorteo s) {
+        if (s.getEstado() != Sorteo.Estado.FINALIZADO) {
+            return List.of();
+        }
+        if (s.getModalidad() != Sorteo.Modalidad.LLUVIA) {
+            return s.getGanador() == null || s.getNumeroGanador() == null ? List.of()
+                    : List.of(new ResultadoDTO(1, s.getNumeroGanador(), SorteoDTO.abreviarNombre(s.getGanador().getNombre()), true));
+        }
+        return resultadoRepository.delSorteo(s.getId()).stream()
+                .map(r -> new ResultadoDTO(r.getPosicion(), r.getNumero(),
+                        SorteoDTO.abreviarNombre(r.getUsuario().getNombre()), r.getPosicion() <= s.getCantidadGanadores()))
+                .toList();
     }
 
     /** Números del sorteo con su estado. No incluye datos de los compradores. */
@@ -100,7 +126,10 @@ public class SorteoService {
     public VerificacionDTO verificacion(Long id) {
         Sorteo s = buscarEntidad(id);
         VerificacionDTO v = new VerificacionDTO();
-        v.setAlgoritmo(AlgoritmoLecherazos.NOMBRE);
+        v.setAlgoritmo(s.getAlgoritmo() != null ? s.getAlgoritmo() : AlgoritmoLecherazos.NOMBRE);
+        v.setModalidad(s.getModalidad().name());
+        v.setCantidadGanadores(s.getCantidadGanadores());
+        v.setSuplentes(s.getSuplentes());
         v.setSorteoId(s.getId());
         v.setEstado(s.getEstado().name());
         v.setMetodo(s.getMetodo().name());
@@ -115,6 +144,11 @@ public class SorteoService {
         v.setIntentos(s.getIntentos());
         v.setIndiceGanador(s.getIndiceGanador());
         v.setNumeroGanador(s.getNumeroGanador());
+        if (s.getEstado() == Sorteo.Estado.FINALIZADO && AlgoritmoLecherazos.NOMBRE_V2.equals(s.getAlgoritmo())) {
+            v.setPosiciones(resultadoRepository.delSorteo(id).stream()
+                    .map(r -> new VerificacionDTO.Posicion(r.getPosicion(), r.getNumero(), r.getIndice(), r.getIntentos()))
+                    .toList());
+        }
         return v;
     }
 
@@ -126,6 +160,7 @@ public class SorteoService {
 
         Sorteo sorteo = new Sorteo();
         copiarDatos(sorteo, dto);
+        aplicarModalidad(sorteo, dto);
         sorteo.setMaxPorPersona(dto.getMaxPorPersona() != null ? dto.getMaxPorPersona() : MAX_POR_PERSONA_DEFECTO);
         sorteo.setEstado(Sorteo.Estado.ACTIVO);
         sorteo.setMetodo(Sorteo.Metodo.VERIFICABLE);
@@ -161,7 +196,16 @@ public class SorteoService {
             boletoRepository.borrarDesdeNumero(id, nuevo);
         }
 
+        Sorteo.Modalidad modalidadAntes = sorteo.getModalidad();
+        int ganadoresAntes = sorteo.getCantidadGanadores();
+        int suplentesAntes = sorteo.getSuplentes();
         copiarDatos(sorteo, dto);
+        aplicarModalidad(sorteo, dto);
+        boolean cambiaJuego = sorteo.getModalidad() != modalidadAntes
+                || sorteo.getCantidadGanadores() != ganadoresAntes || sorteo.getSuplentes() != suplentesAntes;
+        if (cambiaJuego && boletoRepository.contarOcupados(id) > 0) {
+            throw new Conflicto("No puedes cambiar la modalidad ni los premios: ya hay números reservados o vendidos");
+        }
         if (dto.getMaxPorPersona() != null) {
             sorteo.setMaxPorPersona(dto.getMaxPorPersona());
         }
@@ -221,7 +265,11 @@ public class SorteoService {
 
         LocalDateTime ahora = LocalDateTime.now(reloj);
         long ronda = AlgoritmoLecherazos.rondaDesdeInstante(reloj.instant().plusSeconds(60));
-        sorteo.setHashParticipantes(AlgoritmoLecherazos.hashParticipantes(id, numeros));
+        // El algoritmo se fija aquí y ya no cambia: v2 saca varias posiciones de un mismo sorteo
+        boolean lluvia = sorteo.getModalidad() == Sorteo.Modalidad.LLUVIA;
+        sorteo.setAlgoritmo(lluvia ? AlgoritmoLecherazos.NOMBRE_V2 : AlgoritmoLecherazos.NOMBRE);
+        sorteo.setHashParticipantes(lluvia ? AlgoritmoLecherazos.hashParticipantesV2(id, numeros)
+                : AlgoritmoLecherazos.hashParticipantes(id, numeros));
         sorteo.setRondaFaro(ronda);
         sorteo.setRondaFaroFecha(LocalDateTime.ofInstant(AlgoritmoLecherazos.instanteDeRonda(ronda), reloj.getZone()));
         sorteo.setFechaCierre(ahora);
@@ -240,6 +288,9 @@ public class SorteoService {
         Sorteo sorteo = bloquear(id);
         if (sorteo.getEstado() != Sorteo.Estado.ACTIVO && sorteo.getEstado() != Sorteo.Estado.CERRADO) {
             throw new Conflicto("Solo se pueden finalizar sorteos activos o cerrados");
+        }
+        if (sorteo.getModalidad() == Sorteo.Modalidad.LLUVIA) {
+            throw new Conflicto("La Lluvia de nombres solo se sortea con el faro: cierra las ventas y espera la señal");
         }
         Boleto boletoGanador = boletoRepository.buscarConUsuario(id, dto.getNumeroGanador()).orElse(null);
         if (boletoGanador == null) {
@@ -288,6 +339,36 @@ public class SorteoService {
     private void validarTotal(Integer total) {
         if (total == null || total < 1 || total > MAX_NUMEROS) {
             throw new ReglaNegocio("El total de números debe estar entre 1 y " + MAX_NUMEROS);
+        }
+    }
+
+    /**
+     * El clásico tiene siempre un ganador. La Lluvia de nombres, varios premios y suplentes
+     * (por defecto 3 y 2). Si no se envía la modalidad, se conserva la actual.
+     */
+    private void aplicarModalidad(Sorteo sorteo, SorteoCreateDTO dto) {
+        Sorteo.Modalidad modalidad = dto.getModalidad() != null ? Sorteo.Modalidad.valueOf(dto.getModalidad())
+                : sorteo.getModalidad() != null ? sorteo.getModalidad() : Sorteo.Modalidad.CLASICO;
+        boolean eraLluvia = sorteo.getModalidad() == Sorteo.Modalidad.LLUVIA;
+        sorteo.setModalidad(modalidad);
+        if (modalidad == Sorteo.Modalidad.CLASICO) {
+            sorteo.setCantidadGanadores(1);
+            sorteo.setSuplentes(0);
+            return;
+        }
+        if (dto.getCantidadGanadores() != null) {
+            sorteo.setCantidadGanadores(dto.getCantidadGanadores());
+        } else if (!eraLluvia) {
+            sorteo.setCantidadGanadores(GANADORES_LLUVIA_DEFECTO);
+        }
+        if (dto.getSuplentes() != null) {
+            sorteo.setSuplentes(dto.getSuplentes());
+        } else if (!eraLluvia) {
+            sorteo.setSuplentes(SUPLENTES_LLUVIA_DEFECTO);
+        }
+        if (sorteo.getCantidadGanadores() > sorteo.getTotalNumeros()) {
+            throw new ReglaNegocio("No puede haber más premios (" + sorteo.getCantidadGanadores()
+                    + ") que números (" + sorteo.getTotalNumeros() + ")");
         }
     }
 

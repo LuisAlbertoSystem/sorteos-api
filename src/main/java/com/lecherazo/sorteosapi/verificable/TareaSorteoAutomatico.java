@@ -14,8 +14,9 @@ import java.time.Clock;
 import java.time.Instant;
 
 /**
- * Cada 20 segundos sortea sola los sorteos CERRADOS cuya ronda del faro ya se emitió. Tolera fallos
- * de red: si algo sale mal solo lo registra y vuelve a intentarlo en la siguiente pasada.
+ * Cada 5 segundos (para que la función en vivo empiece pronto) sortea sola los sorteos CERRADOS
+ * cuya ronda del faro ya se emitió. Tolera fallos de red: si algo sale mal solo lo registra y vuelve
+ * a intentarlo en la siguiente pasada.
  */
 @Component
 public class TareaSorteoAutomatico {
@@ -36,7 +37,7 @@ public class TareaSorteoAutomatico {
         this.habilitada = habilitada;
     }
 
-    @Scheduled(fixedDelay = 20_000, initialDelay = 30_000)
+    @Scheduled(fixedDelay = 5_000, initialDelay = 30_000)
     public void tarea() {
         if (habilitada) {
             sortearPendientes();
