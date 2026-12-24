@@ -1,0 +1,115 @@
+# Producción: PostgreSQL + API + web + túnel de Cloudflare + copias automáticas.
+# Requiere la carpeta ../sorteos-web junto a esta y un archivo .env (ver .env.produccion.example).
+# Uso: docker compose -f docker-compose.prod.yml up -d --build
+#
+# No se abre ningún puerto a internet: el túnel de Cloudflare sale desde el servidor hacia
+# Cloudflare y trae a los visitantes por tu dominio, con HTTPS. La web solo escucha en
+# 127.0.0.1 (para revisiones desde el propio servidor).
+name: lecherazos
+
+services:
+  db:
+    image: postgres:16
+    environment:
+      TZ: America/Lima
+      POSTGRES_DB: sorteos_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Define DB_PASSWORD en .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d sorteos_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  api:
+    build: .
+    environment:
+      TZ: America/Lima
+      DB_URL: jdbc:postgresql://db:5432/sorteos_db
+      DB_USERNAME: postgres
+      DB_PASSWORD: ${DB_PASSWORD}
+      DB_POOL: ${DB_POOL:-30}
+      JWT_SECRET: ${JWT_SECRET:?Define JWT_SECRET en .env (mínimo 32 caracteres)}
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      CORS_ORIGINS: ${PUBLIC_WEB_URL:?Define PUBLIC_WEB_URL en .env (https://tudominio.com)}
+    volumes:
+      - uploads:/data/uploads
+      - comprobantes:/data/comprobantes
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/actuator/health | grep -q '\"UP\"'"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 40s
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ../sorteos-web
+      args:
+        VITE_API_ORIGIN: ""
+    ports:
+      - "127.0.0.1:${WEB_PUERTO_LOCAL:-8081}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Túnel con nombre de Cloudflare: la dirección es tu dominio y no cambia nunca.
+  # El token sale del panel de Cloudflare (Zero Trust → Networks → Tunnels) y su
+  # «Public Hostname» debe apuntar a http://web:80.
+  # Llega a nginx desde la red interna de Docker con CF-Connecting-IP, que nginx usa como IP
+  # real del visitante. Como no hay puertos públicos, nadie puede falsear esa cabecera.
+  tunel:
+    image: cloudflare/cloudflared:latest
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?Define TUNNEL_TOKEN en .env (token del túnel de Cloudflare)}
+    depends_on:
+      - web
+    restart: unless-stopped
+
+  # Copia de la base de datos y de las imágenes al arrancar y luego cada día.
+  # Quedan en ./respaldos (fuera de Docker) para poder bajarlas a otra máquina.
+  respaldo:
+    image: postgres:16
+    environment:
+      TZ: America/Lima
+      PGPASSWORD: ${DB_PASSWORD}
+      DIAS: ${DIAS_RESPALDO:-14}
+    volumes:
+      - ./respaldos:/respaldos
+      - uploads:/datos/uploads:ro
+      - comprobantes:/datos/comprobantes:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    entrypoint:
+      - sh
+      - -c
+      - |
+        while true; do
+          f=$$(date +%F-%H%M)
+          if pg_dump -h db -U postgres -d sorteos_db -Fc -f /respaldos/base-$$f.dump; then
+            tar czf /respaldos/archivos-$$f.tgz -C /datos .
+            echo "Respaldo listo: base-$$f.dump"
+          else
+            echo "ERROR: falló el respaldo de la base ($$f)"
+          fi
+          find /respaldos -name 'base-*.dump' -mtime +$$DIAS -delete
+          find /respaldos -name 'archivos-*.tgz' -mtime +$$DIAS -delete
+          sleep 86400
+        done
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  uploads:
+  comprobantes:
