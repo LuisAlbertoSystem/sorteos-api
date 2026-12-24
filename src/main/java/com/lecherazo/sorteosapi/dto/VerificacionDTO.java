@@ -5,7 +5,10 @@ import lombok.Data;
 import java.time.LocalDateTime;
 import java.util.List;
 
-/** Todo lo necesario para que cualquiera recalcule el sorteo (algoritmo lecherazos-v1). */
+/**
+ * Todo lo necesario para que cualquiera recalcule el sorteo: lecherazos-v1 (un ganador) o
+ * lecherazos-v2 (varias posiciones, en {@link #posiciones}).
+ */
 @Data
 public class VerificacionDTO {
     private String algoritmo;
@@ -22,4 +25,12 @@ public class VerificacionDTO {
     private Integer intentos;
     private Integer indiceGanador;
     private Integer numeroGanador;
+    private String modalidad;
+    private Integer cantidadGanadores;
+    private Integer suplentes;
+    /** Solo lecherazos-v2: cada posición con su índice dentro de la lista que quedaba. */
+    private List<Posicion> posiciones = List.of();
+
+    public record Posicion(int posicion, int numero, int indice, int intentos) {
+    }
 }

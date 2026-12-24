@@ -94,13 +94,22 @@ Cierra sesión y vuelve a entrar para que el token lleve el rol nuevo.
 3. **Cerrar** (`POST /api/sorteos/{id}/cerrar`): se libera lo no pagado, se **congela la lista** de números vendidos, se publica su hash
    (`sha256` de `lecherazos-v1|participantes|<id>` + los números, uno por línea) y se fija una **ronda futura del faro drand** (la primera que se emita pasado 1 minuto).
    Nadie, ni el administrador, puede cambiar la lista ni conocer el resultado a partir de ese momento.
-4. **Sortear**: cuando el faro emite esa ronda, una tarea de la API (cada 20 s) o el botón del administrador (`POST /api/sorteos/{id}/sortear`) obtiene la señal
+4. **Sortear**: cuando el faro emite esa ronda, una tarea de la API (cada 5 s) o el botón del administrador (`POST /api/sorteos/{id}/sortear`) obtiene la señal
    de al menos dos servidores independientes (si se contradicen, no sortea), y deriva el ganador con
    `HMAC-SHA256(clave = aleatoriedad del faro, mensaje = "lecherazos-v1|id|hash|ronda|intento")`, descartando valores que sesgarían el resultado.
 5. **Verificar** (`GET /api/sorteos/{id}/verificacion`, público): trae la lista, el hash, la ronda, la firma del faro y el resultado. El navegador recalcula todo
    (incluida la firma BLS del faro), así que no hay que confiar en el servidor. El algoritmo exacto está en el contrato y en `verificable/AlgoritmoLecherazos.java`.
 
 El modo manual (`POST /api/sorteos/{id}/finalizar` con el número ganador) sigue disponible y queda marcado como `MANUAL`.
+
+## Lluvia de nombres (varios ganadores, en vivo)
+
+Un sorteo con `modalidad: "LLUVIA"` tiene varios premios y suplentes (`cantidadGanadores` 1–20, `suplentes` 0–10; por defecto 3 y 2).
+Al cerrar usa el algoritmo `lecherazos-v2`: con la misma señal del faro saca las posiciones una por una, sin repetir, y las guarda en
+`resultados_sorteo`, que la base no deja modificar. La sala pública `GET /api/sorteos/{id}/sala` da lo necesario para que todos vean la misma
+función: los nombres abreviados de quienes participan («Ana M.», solo con la lista ya congelada), el resultado y el instante en que empieza
+(resultado + 3 s). La animación no decide nada: solo reproduce un resultado que ya existe y que cualquiera puede recalcular.
+Los detalles están en el contrato (`docs/CONTRATO-V2.md`).
 
 ## Pruebas
 

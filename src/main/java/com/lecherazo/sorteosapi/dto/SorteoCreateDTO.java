@@ -6,6 +6,7 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
 
@@ -43,4 +44,16 @@ public class SorteoCreateDTO {
     private Integer maxPorPersona;
 
     private LocalDateTime fechaSorteo;
+
+    /** CLASICO (un ganador, por defecto) o LLUVIA (varios ganadores y suplentes, en vivo). */
+    @Pattern(regexp = "CLASICO|LLUVIA", message = "La modalidad debe ser CLASICO o LLUVIA")
+    private String modalidad;
+
+    @Min(value = 1, message = "Los premios deben estar entre 1 y 20")
+    @Max(value = 20, message = "Los premios deben estar entre 1 y 20")
+    private Integer cantidadGanadores;
+
+    @Min(value = 0, message = "Los suplentes deben estar entre 0 y 10")
+    @Max(value = 10, message = "Los suplentes deben estar entre 0 y 10")
+    private Integer suplentes;
 }
