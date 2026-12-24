@@ -4,7 +4,9 @@ import com.lecherazo.sorteosapi.dto.ConfiguracionPagoDTO;
 import com.lecherazo.sorteosapi.dto.ConfiguracionPagoUpdateDTO;
 import com.lecherazo.sorteosapi.model.ConfiguracionPago;
 import com.lecherazo.sorteosapi.repository.ConfiguracionPagoRepository;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 @Service
@@ -12,10 +14,19 @@ public class ConfiguracionPagoService {
 
     private final ConfiguracionPagoRepository repository;
     private final AlmacenImagenes almacenImagenes;
+    private final AuditoriaService auditoriaService;
+    private final int minutosReserva;
+    private final int maxSinPagar;
 
-    public ConfiguracionPagoService(ConfiguracionPagoRepository repository, AlmacenImagenes almacenImagenes) {
+    public ConfiguracionPagoService(ConfiguracionPagoRepository repository, AlmacenImagenes almacenImagenes,
+                                    AuditoriaService auditoriaService,
+                                    @Value("${app.reserva.minutos-expiracion:60}") int minutosReserva,
+                                    @Value("${app.reserva.max-sin-pagar:10}") int maxSinPagar) {
         this.repository = repository;
         this.almacenImagenes = almacenImagenes;
+        this.auditoriaService = auditoriaService;
+        this.minutosReserva = minutosReserva;
+        this.maxSinPagar = maxSinPagar;
     }
 
     private ConfiguracionPago obtenerOCrear() {
@@ -26,22 +37,33 @@ public class ConfiguracionPagoService {
         });
     }
 
+    @Transactional
     public ConfiguracionPagoDTO obtener() {
-        return ConfiguracionPagoDTO.fromEntity(obtenerOCrear());
+        return aDto(obtenerOCrear());
     }
 
-    public ConfiguracionPagoDTO actualizar(ConfiguracionPagoUpdateDTO dto) {
+    @Transactional
+    public ConfiguracionPagoDTO actualizar(ConfiguracionPagoUpdateDTO dto, String correoAdmin) {
         ConfiguracionPago config = obtenerOCrear();
         config.setNumeroYape(limpiar(dto.getNumeroYape()));
         config.setNumeroPlin(limpiar(dto.getNumeroPlin()));
         config.setNumeroWhatsapp(limpiar(dto.getNumeroWhatsapp()));
-        return ConfiguracionPagoDTO.fromEntity(repository.save(config));
+        ConfiguracionPagoDTO resultado = aDto(repository.save(config));
+        auditoriaService.registrar(correoAdmin, "CONFIGURACION_ACTUALIZADA", "datos de pago actualizados");
+        return resultado;
     }
 
-    public ConfiguracionPagoDTO subirQr(MultipartFile archivo) {
+    @Transactional
+    public ConfiguracionPagoDTO subirQr(MultipartFile archivo, String correoAdmin) {
         ConfiguracionPago config = obtenerOCrear();
         config.setQrImagenUrl(almacenImagenes.guardar(archivo, "qr_pago"));
-        return ConfiguracionPagoDTO.fromEntity(repository.save(config));
+        ConfiguracionPagoDTO resultado = aDto(repository.save(config));
+        auditoriaService.registrar(correoAdmin, "QR_ACTUALIZADO", "nuevo QR de pago");
+        return resultado;
+    }
+
+    private ConfiguracionPagoDTO aDto(ConfiguracionPago c) {
+        return ConfiguracionPagoDTO.fromEntity(c, minutosReserva, maxSinPagar);
     }
 
     private String limpiar(String valor) {
