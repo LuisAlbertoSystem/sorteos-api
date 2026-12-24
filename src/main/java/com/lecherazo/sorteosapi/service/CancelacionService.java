@@ -49,7 +49,7 @@ public class CancelacionService {
 
     @Transactional
     public SorteoDTO cancelar(Long sorteoId, String correoAdmin) {
-        Sorteo sorteo = sorteoRepository.buscarConBloqueoExclusivo(sorteoId)
+        Sorteo sorteo = sorteoRepository.bloquearParaCambiar(sorteoId)
                 .orElseThrow(() -> new NoEncontrado("Sorteo no encontrado con id " + sorteoId));
         if (sorteo.getEstado() != Sorteo.Estado.ACTIVO && sorteo.getEstado() != Sorteo.Estado.CERRADO) {
             throw new Conflicto("Solo se pueden cancelar sorteos activos o cerrados");

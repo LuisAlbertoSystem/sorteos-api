@@ -45,10 +45,15 @@ public abstract class BaseIntegracion {
     @Autowired protected LoginLimiter loginLimiter;
     @Autowired protected FaroSimulado faro;
     @Autowired protected SalaService salaService;
+    @Autowired protected com.lecherazo.sorteosapi.envivo.AjustesService ajustesService;
 
     @BeforeEach
     void limpiarBase() {
         jdbc.execute("TRUNCATE TABLE auditoria, devoluciones, resultados_sorteo, boletos, sorteos, usuarios, configuracion_pago RESTART IDENTITY CASCADE");
+        // ajustes es una fila única: se vuelve a sus valores de fábrica en vez de vaciarse
+        jdbc.execute("DELETE FROM ajustes");
+        jdbc.execute("INSERT INTO ajustes (id) VALUES (1)");
+        ajustesService.olvidar();
         limitador.reiniciar();
         loginLimiter.reiniciar();
         faro.caido = false;
@@ -89,6 +94,17 @@ public abstract class BaseIntegracion {
         dto.setTotalNumeros(total);
         dto.setPrecioPorNumero(new BigDecimal(precio));
         dto.setMaxPorPersona(maxPorPersona);
+        return sorteoService.crear(dto, "admin@test.com");
+    }
+
+    /** Crea una sala GRATIS ACTIVA. */
+    protected SorteoDTO salaGratis(int total) {
+        SorteoCreateDTO dto = new SorteoCreateDTO();
+        dto.setTitulo("Sala gratis de prueba");
+        dto.setTotalNumeros(total);
+        dto.setPrecioPorNumero(BigDecimal.ZERO);
+        dto.setMaxPorPersona(1);
+        dto.setAcceso("GRATIS");
         return sorteoService.crear(dto, "admin@test.com");
     }
 
