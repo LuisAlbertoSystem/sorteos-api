@@ -1,5 +1,7 @@
 # Despliegue con Docker Compose
 
+> **¿Vas a publicarlo con tu dominio?** Sigue [docs/PRODUCCION.md](docs/PRODUCCION.md): servidor, túnel de Cloudflare, copias diarias y scripts de instalación. Esta guía describe la pila local.
+
 `sorteos-api/` y `../sorteos-web` deben estar una junto a la otra.
 
 ## La puerta única
