@@ -1,44 +1,66 @@
-# Despliegue completo: PostgreSQL + API + web.
+# Despliegue completo: PostgreSQL + API + web, con UNA sola puerta (8081).
 # Requiere la carpeta ../sorteos-web junto a esta.
 # Uso: copia .env.example a .env, cambia los valores y ejecuta: docker compose up -d --build
+#
+# El nginx de la web sirve la SPA y reenvía /api/ y /uploads/ a la API (api:8080), por eso la API
+# no publica ningún puerto y no hace falta CORS en producción.
 services:
   db:
     image: postgres:16
     environment:
+      TZ: America/Lima
       POSTGRES_DB: sorteos_db
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${DB_PASSWORD:?Define DB_PASSWORD en .env}
     volumes:
       - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d sorteos_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
     restart: unless-stopped
 
   api:
     build: .
     environment:
+      TZ: America/Lima
       DB_URL: jdbc:postgresql://db:5432/sorteos_db
       DB_USERNAME: postgres
       DB_PASSWORD: ${DB_PASSWORD}
-      JWT_SECRET: ${JWT_SECRET:?Define JWT_SECRET en .env}
+      JWT_SECRET: ${JWT_SECRET:?Define JWT_SECRET en .env (mínimo 32 caracteres)}
       MAIL_USERNAME: ${MAIL_USERNAME:-}
       MAIL_PASSWORD: ${MAIL_PASSWORD:-}
-      CORS_ORIGINS: ${PUBLIC_WEB_URL:-http://localhost:8081}
+      # Solo hace falta si abres la web desde otro origen (desarrollo). Con la puerta única no se usa.
+      CORS_ORIGINS: ${CORS_ORIGINS:-${PUBLIC_WEB_URL:-http://localhost:8081}}
     volumes:
       - uploads:/data/uploads
+      - comprobantes:/data/comprobantes
     depends_on:
-      - db
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/actuator/health | grep -q '\"UP\"'"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 40s
     restart: unless-stopped
 
   web:
     build:
       context: ../sorteos-web
       args:
-        VITE_API_ORIGIN: ${PUBLIC_API_URL:-http://localhost:8080}
+        # Vacío = mismo origen (la web habla con /api/ en su propia dirección)
+        VITE_API_ORIGIN: ${VITE_API_ORIGIN:-}
     ports:
       - "8081:80"
     depends_on:
-      - api
+      api:
+        condition: service_healthy
     restart: unless-stopped
 
 volumes:
   pgdata:
   uploads:
+  comprobantes:

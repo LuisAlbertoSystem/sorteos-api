@@ -2,7 +2,7 @@
 
 Este archivo es la fuente de verdad entre `sorteos-api` y `sorteos-web`. Si algo cambia, cámbialo aquí primero.
 
-Convenciones: JSON, fechas ISO-8601 sin zona (hora de Lima, como hoy), dinero en `BigDecimal` con 2 decimales.
+Convenciones: JSON, fechas ISO-8601 sin zona (hora de Lima, como hoy; la API fija la zona `America/Lima` también dentro de Docker), dinero en `BigDecimal` con 2 decimales.
 
 ## Errores
 
@@ -15,6 +15,7 @@ Todas las respuestas de error tienen la forma `{ "mensaje": string, "campos"?: {
 | Sin permiso / recurso de otro | 403 |
 | No existe | 404 |
 | Conflicto (número tomado, correo repetido, código ya usado, integridad BD) | 409 |
+| Servicio externo (faro) no disponible | 503 |
 | Límite de peticiones | 429 (cabecera `Retry-After` en segundos) |
 | Error inesperado | 500 con `"Ocurrió un error inesperado"` (el detalle solo al log) |
 
@@ -23,6 +24,7 @@ Todas las respuestas de error tienen la forma `{ "mensaje": string, "campos"?: {
 - `POST /api/login` `{correo, password}` → `{token, correo, rol, nombre}`. El correo se compara sin mayúsculas.
 - El JWT lleva `sub`=correo, `rol`, `v`=versión de token del usuario. Cambiar o recuperar contraseña incrementa la versión y deja inválidos los tokens anteriores.
 - `POST /api/usuarios` (registro público) `{nombre, correo, telefono?, password, aceptaTerminos:true}`. Sin `aceptaTerminos=true` → 400 «Debes aceptar las bases y confirmar que eres mayor de 18 años». Guarda `terminosAceptadosEn`.
+- `UsuarioDTO` = `{id, nombre, correo, telefono, rol}`. `PUT /api/usuarios/{id}` (admin) acepta `{nombre, correo, telefono?}` (sin contraseña; 409 si el correo ya es de otra cuenta; `DELETE` da 409 si la cuenta tiene boletos, devoluciones o ganó un sorteo).
 - `GET /api/cuenta` → `UsuarioDTO`. `PUT /api/cuenta` `{nombre, telefono}` → `UsuarioDTO`. `PUT /api/cuenta/password` igual que hoy.
 - Recuperación: igual que hoy, con límites (abajo).
 
@@ -47,12 +49,12 @@ numeroGanador, ganadorNombre                 // ganadorNombre abreviado: "Ana M.
 - `POST /api/sorteos` (admin) `SorteoCreateDTO {titulo, descripcion?, premio?, bases?, totalNumeros, precioPorNumero, maxPorPersona? (1..100, por defecto 10), fechaSorteo?}`.
 - `PUT /api/sorteos/{id}` (admin): solo en ACTIVO. No se puede cambiar el precio si hay números reservados o vendidos (409).
 - `POST /api/sorteos/{id}/cerrar` (admin): solo ACTIVO. Si hay pagos reportados sin confirmar → 409 «Confirma o libera los N pagos pendientes antes de cerrar». Libera las reservas sin código y avisa por correo. Si no hay ningún vendido → 400. Congela la lista, calcula `hashParticipantes`, fija `rondaFaro = roundAtOrAfter(ahora + 60 s)` y pasa a CERRADO.
-- `POST /api/sorteos/{id}/sortear` (admin): solo CERRADO y solo si la ronda ya se emitió (si no, 409 «La señal del faro llega en N s»). Además, una tarea programada cada 20 s sortea sola los CERRADO cuya ronda ya pasó. Pasa a FINALIZADO, guarda el ganador y le envía un correo.
+- `POST /api/sorteos/{id}/sortear` (admin): solo CERRADO y solo si la ronda ya se emitió (si no, 409 «La señal del faro llega en N s»). Si el faro no responde o sus servidores se contradicen: 503 con un mensaje (el sorteo sigue CERRADO y se puede reintentar). Además, una tarea programada cada 20 s sortea sola los CERRADO cuya ronda ya pasó. Pasa a FINALIZADO, guarda el ganador y le envía un correo.
 - `POST /api/sorteos/{id}/finalizar` `{numeroGanador}` (admin): modo manual, se mantiene. Guarda `metodo=MANUAL`. Solo desde ACTIVO o CERRADO.
 - `POST /api/sorteos/{id}/cancelar`, `DELETE`, `POST /{id}/imagen`: como hoy (cancelar también desde CERRADO).
-- `GET /api/sorteos/{id}/verificacion` (público) →
+- `GET /api/sorteos/{id}/verificacion` (público; `numeros`, `hashParticipantes` y `rondaFaro` solo en CERRADO/FINALIZADO, antes vienen `[]`/null) →
 ```
-{ algoritmo: "lecherazos-v1", sorteoId, estado,
+{ algoritmo: "lecherazos-v1", sorteoId, estado, metodo,
   numeros: [int...],               // números VENDIDOS al cerrar, ascendentes
   hashParticipantes,               // hex
   cadenaFaro: "52db9ba70e0cc0f6eaf7803dd07447a1f5477735fd3f661792ba94600c84e971",
@@ -68,13 +70,15 @@ numeroGanador, ganadorNombre                 // ganadorNombre abreviado: "Ana M.
 3. `N = numeros.length`. Para `intento = 0,1,2…`: `x = HMAC-SHA256(clave = bytes(aleatoriedad), mensaje = "lecherazos-v1|" + sorteoId + "|" + hashParticipantes + "|" + rondaFaro + "|" + intento)` como entero sin signo big-endian de 256 bits. `limite = 2^256 - (2^256 mod N)`. Si `x < limite`, entonces `indice = x mod N` y termina; si no, prueba el siguiente intento. `intentos = intento + 1`.
 4. `numeroGanador = numeros[indice]`.
 
+Aclaraciones (implementadas y probadas): `bytes(aleatoriedad)` son los 32 bytes que resultan de **decodificar el hexadecimal** (no los caracteres ASCII). `sha256(firma)` también se calcula sobre los bytes de la firma decodificada. `numeros` va ascendente y sin repetidos. Vector fijo de pruebas: `sorteoId=7`, `numeros=[0,3,5,8,13,21,34,55,89,144]`, `aleatoriedad=9e8c1d6b4a2f0e3c5b7a9d1f2e4c6b8a0d2f4e6c8b1a3d5f7e9c0b2a4d6f8e1c`, `rondaFaro=12345678` → `hashParticipantes=914b37ec43e52cfdfcb569c31452f51175197609bd2e5e9e8faacaba958c7f1d`, `intentos=1`, `indiceGanador=5`, `numeroGanador=21`.
+
 ## Boletos
 
 `BoletoDTO` (lo de hoy, más): `expiraEn` (fechaCompra + minutos de reserva, null si no aplica), `fechaReporte`, `tieneComprobante`, `sorteoEstado`, `ganador` (bool).
 
 - `POST /api/boletos/comprar/{sorteoId}`, cuerpo opcional `{cantidad?: int, numeros?: int[]}`. Sin cuerpo, se reserva 1 al azar. Si vienen `numeros`, se reservan exactamente esos y, si alguno no está libre → 409 «El número 23 ya no está disponible». Al azar usa `FOR UPDATE SKIP LOCKED` sobre filas DISPONIBLE (nunca bloquea todo el sorteo). Para evitar condiciones de carrera, bloquea la fila del usuario.
   - Límites: reservados+vendidos del usuario en el sorteo + nuevos ≤ `maxPorPersona` (409 «Puedes tener hasta N números en este sorteo»). Reservas sin código del usuario en todos los sorteos ≤ `app.reserva.max-sin-pagar` (10).
-  - Respuesta `CompraResponseDTO {boletoId, numero, sorteoTitulo, monto, boletos:[{id, numero}], total, expiraEn, mensaje}`. `boletoId` y `numero` son los del primer boleto (compatibilidad); `monto` es el precio por número.
+  - Respuesta `CompraResponseDTO {boletoId, numero, sorteoTitulo, monto, boletos:[{id, numero}], total, expiraEn, mensaje}`. `boletoId` y `numero` son los del primer boleto (compatibilidad); `monto` es el precio por número; `total` es el **monto total a pagar** (precio × cantidad de números reservados), no la cantidad.
 - `POST /api/boletos/reportar-pago` `{boletoIds: [..], codigoPago}`. Un mismo código sirve para varios números de la misma persona (un solo Yape por el total). Todos tienen que ser del usuario, estar RESERVADO y no tener código. El código: se quitan espacios y se pasa a mayúsculas; debe cumplir `^[A-Z0-9]{6,20}$`. Si ese código ya lo usó otro boleto que no está en esta lista → 409. Guarda `fechaReporte`.
 - `POST /api/boletos/{id}/reportar-pago` `{codigoPago}`: se mantiene y llama a lo anterior.
 - `POST /api/boletos/comprobante` multipart `archivo` + `boletoIds` (repetido): foto del voucher, del dueño. Se guarda FUERA de la carpeta pública (`app.comprobantes.dir`).
@@ -94,7 +98,7 @@ numeroGanador, ganadorNombre                 // ganadorNombre abreviado: "Ana M.
 | registro | 10 / h por IP |
 | solicitar-recuperacion | 3 / h por correo y 20 / h por IP |
 | confirmar-recuperacion | 20 / h por IP |
-| comprar | 20 / 10 min por usuario |
+| comprar | 20 / 10 min por usuario (cuenta todo intento, también los rechazados) |
 | reportar-pago y comprobante | 20 / 10 min por usuario |
 
 ## Despliegue
