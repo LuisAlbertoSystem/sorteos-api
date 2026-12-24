@@ -9,13 +9,17 @@ public class ConfiguracionPagoDTO {
     private String numeroPlin;
     private String numeroWhatsapp;
     private String qrImagenUrl;
+    private int minutosReserva;
+    private int maxSinPagar;
 
-    public static ConfiguracionPagoDTO fromEntity(ConfiguracionPago c) {
+    public static ConfiguracionPagoDTO fromEntity(ConfiguracionPago c, int minutosReserva, int maxSinPagar) {
         ConfiguracionPagoDTO dto = new ConfiguracionPagoDTO();
         dto.setNumeroYape(c.getNumeroYape());
         dto.setNumeroPlin(c.getNumeroPlin());
         dto.setNumeroWhatsapp(c.getNumeroWhatsapp());
         dto.setQrImagenUrl(c.getQrImagenUrl());
+        dto.setMinutosReserva(minutosReserva);
+        dto.setMaxSinPagar(maxSinPagar);
         return dto;
     }
 }

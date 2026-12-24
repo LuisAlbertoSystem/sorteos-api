@@ -35,6 +35,9 @@ build/
 ### Uploads (imágenes subidas por usuarios) ###
 uploads/
 
+### Comprobantes de pago (privados) ###
+comprobantes/
+
 ### Secretos locales ###
 secrets.properties
 

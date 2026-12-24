@@ -6,7 +6,6 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 import java.time.LocalDateTime;
-import java.util.List;
 
 @Entity
 @Table(name = "usuarios")
@@ -22,6 +21,7 @@ public class Usuario {
     @Column(nullable = false)
     private String nombre;
 
+    /** Siempre en minúsculas y sin espacios en los extremos. */
     @Column(nullable = false, unique = true)
     private String correo;
 
@@ -37,8 +37,11 @@ public class Usuario {
     private LocalDateTime codigoRecuperacionExpira;
     private Integer intentosRecuperacion;
 
-    @OneToMany(mappedBy = "usuario")
-    private List<Boleto> boletos;
+    /** Cambia al cambiar o recuperar la contraseña: invalida los tokens anteriores. */
+    @Column(nullable = false)
+    private int tokenVersion = 0;
+
+    private LocalDateTime terminosAceptadosEn;
 
     public enum Rol {
         ADMIN, CLIENTE
