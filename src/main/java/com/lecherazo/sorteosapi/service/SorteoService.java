@@ -376,7 +376,7 @@ public class SorteoService {
     }
 
     private Sorteo bloquear(Long id) {
-        return sorteoRepository.buscarConBloqueoExclusivo(id)
+        return sorteoRepository.bloquearParaCambiar(id)
                 .orElseThrow(() -> new NoEncontrado("Sorteo no encontrado con id " + id));
     }
 

@@ -12,7 +12,6 @@ import com.lecherazo.sorteosapi.service.SorteoService;
 import com.lecherazo.sorteosapi.verificable.AlgoritmoLecherazos;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
@@ -47,6 +46,15 @@ public class SalaService {
     private final Clock reloj;
     private final ConteosSorteo conteos;
     private final Map<Long, Guardada> cache = new ConcurrentHashMap<>();
+    /** Un candado por sala: cuando vence la copia, solo una petición la rearma y las demás esperan. */
+    private final Map<Long, Object> candados = new ConcurrentHashMap<>();
+    private org.springframework.transaction.support.TransactionTemplate lectura;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void transacciones(org.springframework.transaction.PlatformTransactionManager gestor) {
+        this.lectura = new org.springframework.transaction.support.TransactionTemplate(gestor);
+        this.lectura.setReadOnly(true);
+    }
 
     public SalaService(SorteoRepository sorteoRepository, BoletoRepository boletoRepository,
                        SorteoService sorteoService, SalaEnVivo enVivo, Clock reloj, ConteosSorteo conteos) {
@@ -59,22 +67,32 @@ public class SalaService {
     }
 
     /** @param listaQueTiene la {@code listaVersion} que ya tiene el navegador: si no cambió, no se reenvían las gotas */
-    @Transactional(readOnly = true)
+    // Sin transacción aquí a propósito: si la sala sale de memoria no se toca la base de datos
+    // (con cientos de personas mirando, abrir una transacción por petición agotaba las conexiones).
     public SalaDTO sala(Long id, String visitante, String listaQueTiene) {
         long ahora = reloj.millis();
-        Guardada g = cache.get(id);
-        SalaDTO base;
-        if (g != null && ahora < g.hasta()) {
-            base = g.sala();
-        } else {
-            base = armar(id);
-            if (cache.size() >= MAX_EN_CACHE) {
-                cache.clear();
+        SalaDTO base = vigente(id, ahora);
+        if (base == null) {
+            synchronized (candados.computeIfAbsent(id, k -> new Object())) {
+                ahora = reloj.millis();
+                base = vigente(id, ahora);
+                if (base == null) {
+                    base = lectura.execute(t -> armar(id));
+                    if (cache.size() >= MAX_EN_CACHE) {
+                        cache.clear();
+                        candados.clear();
+                    }
+                    cache.put(id, new Guardada(base, ahora + VIGENCIA_MS));
+                }
             }
-            cache.put(id, new Guardada(base, ahora + VIGENCIA_MS));
         }
         boolean igual = listaQueTiene != null && Objects.equals(listaQueTiene, base.listaVersion());
         return base.conVivo(ahora, igual, enVivo.latido(id, visitante), enVivo.recientes(id));
+    }
+
+    private SalaDTO vigente(Long id, long ahora) {
+        Guardada g = cache.get(id);
+        return g != null && ahora < g.hasta() ? g.sala() : null;
     }
 
     private SalaDTO armar(Long id) {

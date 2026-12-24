@@ -17,6 +17,23 @@ public interface SorteoRepository extends JpaRepository<Sorteo, Long> {
     @Query("select s from Sorteo s where s.id = :id")
     Optional<Sorteo> buscarConBloqueoExclusivo(@Param("id") Long id);
 
+    /**
+     * Entrada a una sala gratuita: candado compartido en memoria de PostgreSQL (advisory). Cientos
+     * de entradas a la vez no se estorban (un FOR SHARE sobre la misma fila sí se encolaba), y el
+     * cierre o la cancelación esperan a que terminen las que ya empezaron.
+     */
+    @Query(value = "SELECT 1 FROM (SELECT pg_advisory_xact_lock_shared(hashtext('sala:' || CAST(:id AS text)))) AS t", nativeQuery = true)
+    Integer entradaCompartida(@Param("id") Long id);
+
+    @Query(value = "SELECT 1 FROM (SELECT pg_advisory_xact_lock(hashtext('sala:' || CAST(:id AS text)))) AS t", nativeQuery = true)
+    Integer entradaExclusiva(@Param("id") Long id);
+
+    /** Para cerrar o cancelar: primero detiene las entradas gratuitas en curso, luego bloquea la fila. */
+    default Optional<Sorteo> bloquearParaCambiar(Long id) {
+        entradaExclusiva(id);
+        return buscarConBloqueoExclusivo(id);
+    }
+
     /** Bloqueo compartido: lo toman a la vez compras y pagos; solo choca con el exclusivo. */
     @Lock(LockModeType.PESSIMISTIC_READ)
     @Query("select s from Sorteo s where s.id = :id")

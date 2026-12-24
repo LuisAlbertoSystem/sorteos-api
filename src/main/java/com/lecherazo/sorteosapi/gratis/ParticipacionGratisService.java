@@ -59,7 +59,8 @@ public class ParticipacionGratisService {
         if (!ajustes.publico().salasGratis()) {
             throw new Conflicto("Las salas gratuitas están en pausa por un momento");
         }
-        Sorteo sorteo = sorteoRepository.buscarConBloqueoCompartido(sorteoId)
+        sorteoRepository.entradaCompartida(sorteoId);
+        Sorteo sorteo = sorteoRepository.findById(sorteoId)
                 .orElseThrow(() -> new NoEncontrado("Sorteo no encontrado con id " + sorteoId));
         if (sorteo.getAcceso() != Sorteo.Acceso.GRATIS) {
             throw new Conflicto("Esta sala es de pago: elige tus números en la página del sorteo");
