@@ -19,6 +19,8 @@ public record SalaDTO(
         String estado,
         int cantidadGanadores,
         int suplentes,
+        int totalNumeros,
+        long vendidos,
         long ahoraMs,
         Long rondaFaro,
         Long rondaFaroMs,

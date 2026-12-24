@@ -113,7 +113,9 @@ class LluviaDeNombresTest extends BaseIntegracion {
         mvc.perform(get("/api/sorteos/" + id + "/sala"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.estado").value("ACTIVO"))
-                .andExpect(jsonPath("$.gotas", hasSize(0)));
+                .andExpect(jsonPath("$.gotas", hasSize(0)))
+                .andExpect(jsonPath("$.totalNumeros").value(30))
+                .andExpect(jsonPath("$.vendidos").value(8));
 
         mvc.perform(postJson("/api/sorteos/" + id + "/cerrar", tokenAdmin(), "{}"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.algoritmo").value("lecherazos-v2"));

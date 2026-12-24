@@ -5,6 +5,7 @@ import com.lecherazo.sorteosapi.exception.NoEncontrado;
 import com.lecherazo.sorteosapi.model.Sorteo;
 import com.lecherazo.sorteosapi.repository.BoletoRepository;
 import com.lecherazo.sorteosapi.repository.SorteoRepository;
+import com.lecherazo.sorteosapi.service.ConteosSorteo;
 import com.lecherazo.sorteosapi.service.SorteoService;
 import com.lecherazo.sorteosapi.verificable.AlgoritmoLecherazos;
 import org.springframework.stereotype.Service;
@@ -36,11 +37,13 @@ public class SalaService {
     private final SorteoService sorteoService;
     private final SalaEnVivo enVivo;
     private final Clock reloj;
+    private final ConteosSorteo conteos;
     /** La lista congelada no cambia: se arma una vez por sorteo y huella. */
     private final Map<Long, Lista> cache = new ConcurrentHashMap<>();
 
     public SalaService(SorteoRepository sorteoRepository, BoletoRepository boletoRepository,
-                       SorteoService sorteoService, SalaEnVivo enVivo, Clock reloj) {
+                       SorteoService sorteoService, SalaEnVivo enVivo, Clock reloj, ConteosSorteo conteos) {
+        this.conteos = conteos;
         this.sorteoRepository = sorteoRepository;
         this.boletoRepository = boletoRepository;
         this.sorteoService = sorteoService;
@@ -62,7 +65,7 @@ public class SalaService {
                 ? s.getFechaRealizado().atZone(reloj.getZone()).toInstant().toEpochMilli() + ESPERA_FUNCION_MS : null;
 
         return new SalaDTO(s.getId(), s.getTitulo(), s.getPremio(), s.getModalidad().name(), s.getEstado().name(),
-                s.getCantidadGanadores(), s.getSuplentes(), reloj.millis(), s.getRondaFaro(), rondaMs, inicio,
+                s.getCantidadGanadores(), s.getSuplentes(), s.getTotalNumeros(), conteos.de(s.getId()).vendidos(), reloj.millis(), s.getRondaFaro(), rondaMs, inicio,
                 lista.personas(), lista.numeros(), lista.gotas(), sorteoService.resultadosPublicos(s),
                 enVivo.latido(s.getId(), visitante), enVivo.recientes(s.getId()));
     }
