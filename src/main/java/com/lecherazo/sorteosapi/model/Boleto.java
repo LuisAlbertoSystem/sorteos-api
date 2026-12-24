@@ -28,15 +28,31 @@ public class Boleto {
 
     private String codigoPago;
 
-    @ManyToOne
+    /** Cuándo el cliente reportó su código de operación. */
+    private LocalDateTime fechaReporte;
+
+    /** Nombre del archivo del voucher (carpeta privada app.comprobantes.dir), o null. */
+    private String comprobante;
+
+    @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "usuario_id")
     private Usuario usuario;
 
-    @ManyToOne
+    @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "sorteo_id", nullable = false)
     private Sorteo sorteo;
 
     public enum Estado {
         DISPONIBLE, RESERVADO, VENDIDO
+    }
+
+    /** Vuelve a dejar el número libre y sin rastro del comprador anterior. */
+    public void liberar() {
+        this.estado = Estado.DISPONIBLE;
+        this.usuario = null;
+        this.fechaCompra = null;
+        this.codigoPago = null;
+        this.fechaReporte = null;
+        this.comprobante = null;
     }
 }
