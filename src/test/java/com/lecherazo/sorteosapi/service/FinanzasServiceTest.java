@@ -16,13 +16,13 @@ import static org.mockito.Mockito.*;
 class FinanzasServiceTest {
 
     @Test
-    void reporteCsvEscapaSeparadoresYOmiteDisponibles() {
+    void reporteCsvEscapaSeparadoresYFormulas() {
         BoletoRepository boletos = mock(BoletoRepository.class);
         Sorteo s = new Sorteo();
         s.setTitulo("Moto; 0 km");
         s.setPrecioPorNumero(new BigDecimal("10.00"));
         Usuario u = new Usuario();
-        u.setNombre("Ana");
+        u.setNombre("=HYPERLINK(\"http://x\")");
         u.setCorreo("ana@correo.com");
 
         Boleto vendido = new Boleto();
@@ -32,17 +32,15 @@ class FinanzasServiceTest {
         vendido.setUsuario(u);
         vendido.setCodigoPago("123456");
 
-        Boleto libre = new Boleto();
-        libre.setEstado(Boleto.Estado.DISPONIBLE);
-        libre.setNumero(8);
-        libre.setSorteo(s);
-
-        when(boletos.findAll()).thenReturn(List.of(vendido, libre));
-        FinanzasService servicio = new FinanzasService(mock(DevolucionRepository.class), boletos, mock(AuditoriaService.class));
+        // El repositorio ya solo devuelve los números ocupados (el filtro está en la consulta)
+        when(boletos.listarOcupadosParaReporte()).thenReturn(List.of(vendido));
+        FinanzasService servicio = new FinanzasService(mock(DevolucionRepository.class), boletos,
+                mock(AuditoriaService.class), java.time.Clock.systemUTC());
 
         String csv = servicio.reporteVentasCsv();
         String[] lineas = csv.replace("\uFEFF", "").split("\n");
-        assertEquals(2, lineas.length, "encabezado + una fila (el disponible no entra)");
-        assertTrue(lineas[1].startsWith("\"Moto; 0 km\";7;VENDIDO;Ana;ana@correo.com"));
+        assertEquals(2, lineas.length, "encabezado + una fila");
+        assertTrue(lineas[1].startsWith("\"Moto; 0 km\";7;VENDIDO;"), lineas[1]);
+        assertTrue(lineas[1].contains("'=HYPERLINK"), "las fórmulas se neutralizan: " + lineas[1]);
     }
 }
