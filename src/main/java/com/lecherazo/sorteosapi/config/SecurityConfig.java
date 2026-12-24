@@ -3,6 +3,8 @@ package com.lecherazo.sorteosapi.config;
 import java.util.Arrays;
 import java.util.List;
 
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -15,12 +17,12 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 import com.lecherazo.sorteosapi.security.JwtAuthFilter;
+import com.lecherazo.sorteosapi.security.RespuestasSeguridad;
 import com.lecherazo.sorteosapi.security.UsuarioDetailsService;
 
 @Configuration
@@ -31,18 +33,30 @@ public class SecurityConfig {
 
     private final UsuarioDetailsService usuarioDetailsService;
     private final JwtAuthFilter jwtAuthFilter;
+    private final RespuestasSeguridad respuestas;
 
-    public SecurityConfig(UsuarioDetailsService usuarioDetailsService, JwtAuthFilter jwtAuthFilter) {
+    public SecurityConfig(UsuarioDetailsService usuarioDetailsService, JwtAuthFilter jwtAuthFilter,
+                          RespuestasSeguridad respuestas) {
         this.usuarioDetailsService = usuarioDetailsService;
         this.jwtAuthFilter = jwtAuthFilter;
+        this.respuestas = respuestas;
+    }
+
+    /** El filtro JWT solo va dentro de la cadena de seguridad, no como filtro suelto del contenedor. */
+    @Bean
+    public FilterRegistrationBean<JwtAuthFilter> jwtAuthFilterRegistration(JwtAuthFilter filtro) {
+        FilterRegistrationBean<JwtAuthFilter> registro = new FilterRegistrationBean<>(filtro);
+        registro.setEnabled(false);
+        return registro;
     }
 
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
-        configuration.setAllowedOrigins(Arrays.asList(corsOrigins.split(",")));
+        configuration.setAllowedOrigins(Arrays.stream(corsOrigins.split(",")).map(String::trim).toList());
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(List.of("*"));
+        configuration.setExposedHeaders(List.of("Retry-After", "Content-Disposition"));
         configuration.setAllowCredentials(true);
 
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
@@ -73,19 +87,26 @@ public class SecurityConfig {
             .cors(cors -> cors.configurationSource(corsConfigurationSource()))
             .csrf(csrf -> csrf.disable())
             .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+            .exceptionHandling(eh -> eh
+                .authenticationEntryPoint(respuestas.sinSesion())
+                .accessDeniedHandler(respuestas.sinPermiso()))
             .authorizeHttpRequests(auth -> auth
                 // ---- Públicos ----
-                .requestMatchers("/error", "/api/login", "/api/test").permitAll()
+                .requestMatchers("/error", "/api/login", "/api/test", "/actuator/health", "/actuator/health/**").permitAll()
                 .requestMatchers("/api/solicitar-recuperacion", "/api/confirmar-recuperacion").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/usuarios").permitAll()          // registro
                 .requestMatchers("/uploads/**").permitAll()
-                .requestMatchers(HttpMethod.GET, "/api/sorteos", "/api/sorteos/**").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/sorteos", "/api/sorteos/*", "/api/sorteos/*/tablero",
+                        "/api/sorteos/*/mapa", "/api/sorteos/*/verificacion").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/configuracion").permitAll()      // datos para pagar
 
-                // ---- Cliente autenticado ----
+                // ---- Cliente autenticado (van ANTES de la regla de administrador de /api/boletos/**) ----
                 .requestMatchers(HttpMethod.GET, "/api/boletos/mis-boletos").authenticated()
                 .requestMatchers(HttpMethod.POST, "/api/boletos/comprar/*").authenticated()
+                .requestMatchers(HttpMethod.POST, "/api/boletos/reportar-pago").authenticated()
+                .requestMatchers(HttpMethod.POST, "/api/boletos/comprobante").authenticated()
                 .requestMatchers(HttpMethod.POST, "/api/boletos/*/reportar-pago").authenticated()
+                .requestMatchers("/api/cuenta", "/api/cuenta/**").authenticated()
 
                 // ---- Solo administrador ----
                 .requestMatchers("/api/admin/**").hasRole("ADMIN")
