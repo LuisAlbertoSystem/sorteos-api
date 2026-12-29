@@ -3,67 +3,61 @@ package com.lecherazo.sorteosapi.security;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
+import jakarta.annotation.PostConstruct;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
 import java.util.Date;
-import java.util.function.Function;
+import java.util.Optional;
 
 @Component
 public class JwtUtil {
 
-    @Value("${jwt.secret}")
+    static final int MIN_BYTES_SECRETO = 32;
+
+    @Value("${jwt.secret:}")
     private String secret;
 
     @Value("${jwt.expiration}")
     private long expiration;
 
-    private SecretKey getSigningKey() {
-        return Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
+    private SecretKey clave;
+
+    /** Falla al arrancar, con un mensaje claro, si el secreto es demasiado corto. */
+    @PostConstruct
+    void validarSecreto() {
+        if (secret == null || secret.getBytes(StandardCharsets.UTF_8).length < MIN_BYTES_SECRETO) {
+            throw new IllegalStateException("JWT_SECRET (jwt.secret) debe tener al menos " + MIN_BYTES_SECRETO
+                    + " bytes (se recomiendan 64 caracteres aleatorios). Defínelo en el archivo .env o como variable de entorno.");
+        }
+        this.clave = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
     }
 
-    // Genera un token nuevo para un correo y rol dados
-    public String generarToken(String correo, String rol) {
+    /** Genera un token para el correo y rol dados. {@code v} es la versión de token del usuario. */
+    public String generarToken(String correo, String rol, int version) {
         return Jwts.builder()
                 .subject(correo)
                 .claim("rol", rol)
+                .claim("v", version)
                 .issuedAt(new Date())
                 .expiration(new Date(System.currentTimeMillis() + expiration))
-                .signWith(getSigningKey())
+                .signWith(clave)
                 .compact();
     }
 
-    // Extrae el correo (subject) del token
-    public String extraerCorreo(String token) {
-        return extraerClaim(token, Claims::getSubject);
-    }
-
-    // Extrae el rol del token
-    public String extraerRol(String token) {
-        return extraerClaim(token, claims -> claims.get("rol", String.class));
-    }
-
-    private <T> T extraerClaim(String token, Function<Claims, T> resolver) {
-        Claims claims = Jwts.parser()
-                .verifyWith(getSigningKey())
-                .build()
-                .parseSignedClaims(token)
-                .getPayload();
-        return resolver.apply(claims);
-    }
-
-    // Verifica si el token es válido (firma correcta y no expiró)
-    public boolean esValido(String token) {
+    /** Devuelve los datos del token si la firma es correcta y no venció; vacío en cualquier otro caso. */
+    public Optional<Claims> leer(String token) {
         try {
-            Jwts.parser()
-                    .verifyWith(getSigningKey())
-                    .build()
-                    .parseSignedClaims(token);
-            return true;
+            return Optional.of(Jwts.parser().verifyWith(clave).build().parseSignedClaims(token).getPayload());
         } catch (Exception e) {
-            return false;
+            return Optional.empty();
         }
+    }
+
+    public static int version(Claims claims) {
+        Object v = claims.get("v");
+        return v instanceof Number n ? n.intValue() : -1;
     }
 }

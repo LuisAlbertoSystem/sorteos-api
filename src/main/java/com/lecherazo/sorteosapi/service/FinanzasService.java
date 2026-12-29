@@ -1,6 +1,8 @@
 package com.lecherazo.sorteosapi.service;
 
 import com.lecherazo.sorteosapi.dto.DevolucionDTO;
+import com.lecherazo.sorteosapi.exception.Conflicto;
+import com.lecherazo.sorteosapi.exception.NoEncontrado;
 import com.lecherazo.sorteosapi.model.Boleto;
 import com.lecherazo.sorteosapi.model.Devolucion;
 import com.lecherazo.sorteosapi.repository.BoletoRepository;
@@ -8,6 +10,7 @@ import com.lecherazo.sorteosapi.repository.DevolucionRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
@@ -18,27 +21,30 @@ public class FinanzasService {
     private final DevolucionRepository devolucionRepository;
     private final BoletoRepository boletoRepository;
     private final AuditoriaService auditoriaService;
+    private final Clock reloj;
 
     public FinanzasService(DevolucionRepository devolucionRepository, BoletoRepository boletoRepository,
-                           AuditoriaService auditoriaService) {
+                           AuditoriaService auditoriaService, Clock reloj) {
         this.devolucionRepository = devolucionRepository;
         this.boletoRepository = boletoRepository;
         this.auditoriaService = auditoriaService;
+        this.reloj = reloj;
     }
 
+    @Transactional(readOnly = true)
     public List<DevolucionDTO> devoluciones() {
-        return devolucionRepository.findAllByOrderByCreadaDesc().stream().map(DevolucionDTO::fromEntity).toList();
+        return devolucionRepository.listarTodasConDetalle().stream().map(DevolucionDTO::fromEntity).toList();
     }
 
     @Transactional
     public DevolucionDTO marcarRealizada(Long id, String correoAdmin) {
         Devolucion d = devolucionRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Devolución no encontrada"));
+                .orElseThrow(() -> new NoEncontrado("Devolución no encontrada"));
         if (d.getEstado() == Devolucion.Estado.REALIZADA) {
-            throw new RuntimeException("Esta devolución ya fue realizada");
+            throw new Conflicto("Esta devolución ya fue realizada");
         }
         d.setEstado(Devolucion.Estado.REALIZADA);
-        d.setRealizada(LocalDateTime.now());
+        d.setRealizada(LocalDateTime.now(reloj));
         auditoriaService.registrar(correoAdmin, "DEVOLUCION_REALIZADA",
                 "devolución " + id + ": número " + d.getNumero() + " de " + d.getUsuario().getCorreo() + " por S/ " + d.getMonto());
         return DevolucionDTO.fromEntity(devolucionRepository.save(d));
@@ -50,8 +56,7 @@ public class FinanzasService {
         DateTimeFormatter f = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
         StringBuilder sb = new StringBuilder("\uFEFF");
         sb.append("Sorteo;Número;Estado;Cliente;Correo;Teléfono;Código de operación;Precio;Fecha reserva\n");
-        for (Boleto b : boletoRepository.findAll()) {
-            if (b.getEstado() == Boleto.Estado.DISPONIBLE) continue;
+        for (Boleto b : boletoRepository.listarOcupadosParaReporte()) {
             sb.append(celda(b.getSorteo().getTitulo())).append(';')
               .append(b.getNumero()).append(';')
               .append(b.getEstado()).append(';')
@@ -66,9 +71,14 @@ public class FinanzasService {
         return sb.toString();
     }
 
+    /** Escapa separadores y comillas, y neutraliza fórmulas de Excel (=, +, -, @) escritas por usuarios. */
     private String celda(String valor) {
         if (valor == null) return "";
-        String v = valor.replace("\"", "\"\"");
+        String v = valor;
+        if (!v.isEmpty() && "=+-@\t\r".indexOf(v.charAt(0)) >= 0) {
+            v = "'" + v;
+        }
+        v = v.replace("\"", "\"\"");
         return v.contains(";") || v.contains("\"") || v.contains("\n") ? "\"" + v + "\"" : v;
     }
 }

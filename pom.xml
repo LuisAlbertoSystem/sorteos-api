@@ -29,6 +29,8 @@
 	<properties>
 		<java.version>25</java.version>
 		<postgresql.version>42.7.12</postgresql.version>
+		<!-- Las pruebas corren como en producción: la JVM en hora de Lima -->
+		<argLine>-Duser.timezone=America/Lima</argLine>
 	</properties>
 	<dependencies>
 
@@ -69,6 +71,19 @@
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-webmvc</artifactId>
+		</dependency>
+
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-actuator</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-flyway</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>org.flywaydb</groupId>
+			<artifactId>flyway-database-postgresql</artifactId>
 		</dependency>
 
 		<dependency>

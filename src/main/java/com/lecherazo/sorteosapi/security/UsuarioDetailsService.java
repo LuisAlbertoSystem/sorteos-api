@@ -1,6 +1,5 @@
 package com.lecherazo.sorteosapi.security;
 
-import com.lecherazo.sorteosapi.model.Usuario;
 import com.lecherazo.sorteosapi.repository.UsuarioRepository;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
@@ -18,8 +17,8 @@ public class UsuarioDetailsService implements UserDetailsService {
 
     @Override
     public UserDetails loadUserByUsername(String correo) throws UsernameNotFoundException {
-        Usuario usuario = usuarioRepository.findByCorreo(correo)
-                .orElseThrow(() -> new UsernameNotFoundException("No existe un usuario con el correo: " + correo));
-        return new UsuarioDetails(usuario);
+        return usuarioRepository.findByCorreoIgnoreCase(correo == null ? "" : correo.trim())
+                .map(UsuarioDetails::new)
+                .orElseThrow(() -> new UsernameNotFoundException("Usuario no encontrado"));
     }
 }

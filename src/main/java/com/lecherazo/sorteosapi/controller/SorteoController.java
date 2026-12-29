@@ -1,12 +1,14 @@
 package com.lecherazo.sorteosapi.controller;
 
 import com.lecherazo.sorteosapi.dto.FinalizarSorteoDTO;
+import com.lecherazo.sorteosapi.dto.MapaDTO;
 import com.lecherazo.sorteosapi.dto.SorteoCreateDTO;
 import com.lecherazo.sorteosapi.dto.SorteoDTO;
 import com.lecherazo.sorteosapi.dto.TableroDTO;
-import com.lecherazo.sorteosapi.service.AuditoriaService;
+import com.lecherazo.sorteosapi.dto.VerificacionDTO;
 import com.lecherazo.sorteosapi.service.CancelacionService;
 import com.lecherazo.sorteosapi.service.SorteoService;
+import com.lecherazo.sorteosapi.verificable.SorteoVerificableService;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -21,14 +23,16 @@ public class SorteoController {
 
     private final SorteoService sorteoService;
     private final CancelacionService cancelacionService;
-    private final AuditoriaService auditoriaService;
+    private final SorteoVerificableService verificableService;
 
     public SorteoController(SorteoService sorteoService, CancelacionService cancelacionService,
-                            AuditoriaService auditoriaService) {
+                            SorteoVerificableService verificableService) {
         this.sorteoService = sorteoService;
         this.cancelacionService = cancelacionService;
-        this.auditoriaService = auditoriaService;
+        this.verificableService = verificableService;
     }
+
+    // ---- Público ----
 
     @GetMapping
     public List<SorteoDTO> listar() {
@@ -45,25 +49,47 @@ public class SorteoController {
         return sorteoService.tablero(id);
     }
 
+    @GetMapping("/{id}/mapa")
+    public MapaDTO mapa(@PathVariable Long id) {
+        return sorteoService.mapa(id);
+    }
+
+    @GetMapping("/{id}/verificacion")
+    public VerificacionDTO verificacion(@PathVariable Long id) {
+        return sorteoService.verificacion(id);
+    }
+
+    // ---- Administrador ----
+
     @PostMapping
     public ResponseEntity<SorteoDTO> crear(@Valid @RequestBody SorteoCreateDTO dto, Authentication auth) {
-        SorteoDTO creado = sorteoService.crear(dto);
-        auditoriaService.registrar(auth.getName(), "SORTEO_CREADO", creado.getId() + " " + creado.getTitulo());
-        return ResponseEntity.status(201).body(creado);
+        return ResponseEntity.status(201).body(sorteoService.crear(dto, auth.getName()));
     }
 
     @PutMapping("/{id}")
     public SorteoDTO actualizar(@PathVariable Long id, @Valid @RequestBody SorteoCreateDTO dto, Authentication auth) {
-        SorteoDTO s = sorteoService.actualizar(id, dto);
-        auditoriaService.registrar(auth.getName(), "SORTEO_EDITADO", id + " " + s.getTitulo());
-        return s;
+        return sorteoService.actualizar(id, dto, auth.getName());
     }
 
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> eliminar(@PathVariable Long id, Authentication auth) {
-        sorteoService.eliminar(id);
-        auditoriaService.registrar(auth.getName(), "SORTEO_ELIMINADO", "id " + id);
+        sorteoService.eliminar(id, auth.getName());
         return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/{id}/cerrar")
+    public SorteoDTO cerrar(@PathVariable Long id, Authentication auth) {
+        return sorteoService.cerrar(id, auth.getName());
+    }
+
+    @PostMapping("/{id}/sortear")
+    public SorteoDTO sortear(@PathVariable Long id, Authentication auth) {
+        return verificableService.sortear(id, auth.getName());
+    }
+
+    @PostMapping("/{id}/finalizar")
+    public SorteoDTO finalizar(@PathVariable Long id, @Valid @RequestBody FinalizarSorteoDTO dto, Authentication auth) {
+        return sorteoService.finalizarManual(id, dto, auth.getName());
     }
 
     @PostMapping("/{id}/cancelar")
@@ -72,15 +98,7 @@ public class SorteoController {
     }
 
     @PostMapping("/{id}/imagen")
-    public SorteoDTO subirImagen(@PathVariable Long id, @RequestParam("archivo") MultipartFile archivo) {
-        return sorteoService.subirImagen(id, archivo);
-    }
-
-    @PostMapping("/{id}/finalizar")
-    public SorteoDTO finalizar(@PathVariable Long id, @Valid @RequestBody FinalizarSorteoDTO dto, Authentication auth) {
-        SorteoDTO s = sorteoService.finalizar(id, dto);
-        auditoriaService.registrar(auth.getName(), "SORTEO_FINALIZADO",
-                id + " " + s.getTitulo() + " ganador nº " + dto.getNumeroGanador() + " (" + s.getGanadorNombre() + ")");
-        return s;
+    public SorteoDTO subirImagen(@PathVariable Long id, @RequestParam("archivo") MultipartFile archivo, Authentication auth) {
+        return sorteoService.subirImagen(id, archivo, auth.getName());
     }
 }

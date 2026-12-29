@@ -1,9 +1,14 @@
 package com.lecherazo.sorteosapi.dto;
 
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Digits;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
 import lombok.Data;
+
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
@@ -11,17 +16,31 @@ import java.time.LocalDateTime;
 public class SorteoCreateDTO {
 
     @NotBlank(message = "El título es obligatorio")
+    @Size(max = 255, message = "El título no puede pasar de 255 caracteres")
     private String titulo;
 
+    @Size(max = 4000, message = "La descripción no puede pasar de 4000 caracteres")
     private String descripcion;
 
+    @Size(max = 255, message = "El premio no puede pasar de 255 caracteres")
+    private String premio;
+
+    @Size(max = 10000, message = "Las bases no pueden pasar de 10000 caracteres")
+    private String bases;
+
     @NotNull(message = "El total de números es obligatorio")
-    @Positive(message = "El total de números debe ser mayor a 0")
+    @Min(value = 1, message = "El total de números debe ser mayor a 0")
+    @Max(value = 100000, message = "El total de números no puede pasar de 100000")
     private Integer totalNumeros;
 
     @NotNull(message = "El precio por número es obligatorio")
-    @Positive(message = "El precio debe ser mayor a 0")
+    @DecimalMin(value = "0.01", message = "El precio debe ser mayor a 0")
+    @Digits(integer = 8, fraction = 2, message = "El precio admite hasta 2 decimales")
     private BigDecimal precioPorNumero;
+
+    @Min(value = 1, message = "El máximo por persona debe estar entre 1 y 100")
+    @Max(value = 100, message = "El máximo por persona debe estar entre 1 y 100")
+    private Integer maxPorPersona;
 
     private LocalDateTime fechaSorteo;
 }

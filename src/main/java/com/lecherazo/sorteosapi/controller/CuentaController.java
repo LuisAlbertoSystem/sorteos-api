@@ -1,6 +1,8 @@
 package com.lecherazo.sorteosapi.controller;
 
 import com.lecherazo.sorteosapi.dto.CambiarPasswordDTO;
+import com.lecherazo.sorteosapi.dto.CuentaUpdateDTO;
+import com.lecherazo.sorteosapi.dto.UsuarioDTO;
 import com.lecherazo.sorteosapi.service.UsuarioService;
 import jakarta.validation.Valid;
 import org.springframework.security.core.Authentication;
@@ -15,6 +17,16 @@ public class CuentaController {
 
     public CuentaController(UsuarioService usuarioService) {
         this.usuarioService = usuarioService;
+    }
+
+    @GetMapping
+    public UsuarioDTO obtener(Authentication auth) {
+        return usuarioService.miCuenta(auth.getName());
+    }
+
+    @PutMapping
+    public UsuarioDTO actualizar(@Valid @RequestBody CuentaUpdateDTO dto, Authentication auth) {
+        return usuarioService.actualizarMiCuenta(auth.getName(), dto);
     }
 
     @PutMapping("/password")

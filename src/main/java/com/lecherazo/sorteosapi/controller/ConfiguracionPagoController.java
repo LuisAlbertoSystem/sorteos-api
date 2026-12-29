@@ -4,6 +4,7 @@ import com.lecherazo.sorteosapi.dto.ConfiguracionPagoDTO;
 import com.lecherazo.sorteosapi.dto.ConfiguracionPagoUpdateDTO;
 import com.lecherazo.sorteosapi.service.ConfiguracionPagoService;
 import jakarta.validation.Valid;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -23,12 +24,12 @@ public class ConfiguracionPagoController {
     }
 
     @PutMapping
-    public ConfiguracionPagoDTO actualizar(@Valid @RequestBody ConfiguracionPagoUpdateDTO dto) {
-        return service.actualizar(dto);
+    public ConfiguracionPagoDTO actualizar(@Valid @RequestBody ConfiguracionPagoUpdateDTO dto, Authentication auth) {
+        return service.actualizar(dto, auth.getName());
     }
 
     @PostMapping("/qr")
-    public ConfiguracionPagoDTO subirQr(@RequestParam("archivo") MultipartFile archivo) {
-        return service.subirQr(archivo);
+    public ConfiguracionPagoDTO subirQr(@RequestParam("archivo") MultipartFile archivo, Authentication auth) {
+        return service.subirQr(archivo, auth.getName());
     }
 }

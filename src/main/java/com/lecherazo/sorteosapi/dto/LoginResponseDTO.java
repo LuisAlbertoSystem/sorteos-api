@@ -9,4 +9,5 @@ public class LoginResponseDTO {
     private String token;
     private String correo;
     private String rol;
+    private String nombre;
 }
