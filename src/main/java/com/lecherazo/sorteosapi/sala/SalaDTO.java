@@ -13,6 +13,9 @@ import java.util.List;
  *                        null si el navegador ya tiene la lista de esa {@code listaVersion}
  * @param nuevos          los últimos en entrar (salas gratuitas abiertas), para darles la bienvenida
  * @param cierreMs        hora programada de cierre de inscripciones, si la hay
+ * @param premiosPuestos  cofre: el nombre del premio de cada puesto (puede venir vacío)
+ * @param yapas           cuántas posiciones de Yapa tiene la sala (0 = sin Yapa)
+ * @param yapa            quienes salieron en la Yapa; vacío hasta que el anfitrión la revela
  */
 public record SalaDTO(
         long sorteoId,
@@ -39,7 +42,12 @@ public record SalaDTO(
         List<Nuevo> nuevos,
         List<ResultadoDTO> resultados,
         int espectadores,
-        List<SalaEnVivo.Reaccion> reacciones) {
+        List<SalaEnVivo.Reaccion> reacciones,
+        List<String> premiosPuestos,
+        int yapas,
+        String premioYapa,
+        boolean yapaRevelada,
+        List<ResultadoDTO> yapa) {
 
     public record Gota(String nombre, int numeros) {
     }
@@ -50,6 +58,7 @@ public record SalaDTO(
     SalaDTO conVivo(long ahora, boolean sinGotas, int espectadores, List<SalaEnVivo.Reaccion> reacciones) {
         return new SalaDTO(sorteoId, titulo, premio, imagenUrl, modalidad, acceso, codigo, estado, cantidadGanadores,
                 suplentes, totalNumeros, vendidos, ahora, cierreMs, rondaFaro, rondaFaroMs, inicioFuncionMs, personas,
-                numeros, listaVersion, sinGotas ? null : gotas, nuevos, resultados, espectadores, reacciones);
+                numeros, listaVersion, sinGotas ? null : gotas, nuevos, resultados, espectadores, reacciones,
+                premiosPuestos, yapas, premioYapa, yapaRevelada, yapa);
     }
 }

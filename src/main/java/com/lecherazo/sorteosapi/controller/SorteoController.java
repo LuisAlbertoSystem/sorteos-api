@@ -82,6 +82,12 @@ public class SorteoController {
         return ResponseEntity.status(201).body(sorteoService.duplicar(id, auth.getName()));
     }
 
+    /** La Yapa: revela las posiciones extra ya sorteadas (solo administrador). */
+    @PostMapping("/{id}/yapa")
+    public SorteoDTO revelarYapa(@PathVariable Long id, Authentication auth) {
+        return verificableService.revelarYapa(id, auth.getName());
+    }
+
     @PostMapping("/{id}/cerrar")
     public SorteoDTO cerrar(@PathVariable Long id, Authentication auth) {
         return sorteoService.cerrar(id, auth.getName());

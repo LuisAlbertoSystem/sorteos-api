@@ -117,9 +117,37 @@ public class SorteoService {
             return s.getGanador() == null || s.getNumeroGanador() == null ? List.of()
                     : List.of(new ResultadoDTO(1, s.getNumeroGanador(), SorteoDTO.nombrePublico(s.getGanador()), true));
         }
+        int fin = s.getCantidadGanadores() + s.getSuplentes();
         return resultadoRepository.delSorteo(s.getId()).stream()
+                .filter(r -> r.getPosicion() <= fin)
                 .map(r -> new ResultadoDTO(r.getPosicion(), r.getNumero(),
                         SorteoDTO.nombrePublico(r.getUsuario()), r.getPosicion() <= s.getCantidadGanadores()))
+                .toList();
+    }
+
+    /** La Yapa: vacía hasta que el anfitrión la revela. */
+    @Transactional(readOnly = true)
+    public List<ResultadoDTO> yapaPublica(Sorteo s) {
+        if (s.getEstado() != Sorteo.Estado.FINALIZADO || !Boolean.TRUE.equals(s.getYapaRevelada())
+                || s.getModalidad() != Sorteo.Modalidad.LLUVIA) {
+            return List.of();
+        }
+        int fin = s.getCantidadGanadores() + s.getSuplentes();
+        return resultadoRepository.delSorteo(s.getId()).stream()
+                .filter(r -> r.getPosicion() > fin)
+                .map(r -> new ResultadoDTO(r.getPosicion(), r.getNumero(), SorteoDTO.nombrePublico(r.getUsuario()), true))
+                .toList();
+    }
+
+    /** Muro de ganadores: los últimos sorteos terminados, con premios y Yapa revelada. */
+    @Transactional(readOnly = true)
+    public List<com.lecherazo.sorteosapi.dto.GanadoresDTO> ganadores(int limite) {
+        int n = Math.max(1, Math.min(limite, 48));
+        return sorteoRepository.ultimosFinalizados(org.springframework.data.domain.PageRequest.of(0, n)).stream()
+                .map(s -> new com.lecherazo.sorteosapi.dto.GanadoresDTO(s.getId(), s.getTitulo(), s.getPremio(),
+                        s.getAcceso().name(), s.getModalidad().name(), s.getFechaRealizado(),
+                        s.getMetodo() == Sorteo.Metodo.VERIFICABLE, s.listaPremiosPuestos(), s.getPremioYapa(),
+                        resultadosPublicos(s).stream().filter(ResultadoDTO::premio).toList(), yapaPublica(s)))
                 .toList();
     }
 
@@ -171,7 +199,9 @@ public class SorteoService {
         v.setIndiceGanador(s.getIndiceGanador());
         v.setNumeroGanador(s.getNumeroGanador());
         if (s.getEstado() == Sorteo.Estado.FINALIZADO && AlgoritmoLecherazos.NOMBRE_V2.equals(s.getAlgoritmo())) {
+            int fin = Boolean.TRUE.equals(s.getYapaRevelada()) ? Integer.MAX_VALUE : s.getCantidadGanadores() + s.getSuplentes();
             v.setPosiciones(resultadoRepository.delSorteo(id).stream()
+                    .filter(r -> r.getPosicion() <= fin)
                     .map(r -> new VerificacionDTO.Posicion(r.getPosicion(), r.getNumero(), r.getIndice(), r.getIntentos()))
                     .toList());
         }
@@ -398,7 +428,23 @@ public class SorteoService {
         if (modalidad == Sorteo.Modalidad.CLASICO) {
             sorteo.setCantidadGanadores(1);
             sorteo.setSuplentes(0);
+            sorteo.setYapas(0);
             return;
+        }
+        if (dto.getYapas() != null) {
+            sorteo.setYapas(dto.getYapas());
+        }
+        if (dto.getPremioYapa() != null) {
+            sorteo.setPremioYapa(dto.getPremioYapa().isBlank() ? null : dto.getPremioYapa().trim());
+        }
+        if (dto.getPremiosPuestos() != null) {
+            List<String> limpios = dto.getPremiosPuestos().stream()
+                    .map(p -> p == null ? "" : p.replace("\n", " ").trim()).toList();
+            int ultimo = limpios.size();
+            while (ultimo > 0 && limpios.get(ultimo - 1).isEmpty()) {
+                ultimo--;
+            }
+            sorteo.setPremiosPuestos(ultimo == 0 ? null : String.join("\n", limpios.subList(0, ultimo)));
         }
         if (dto.getCantidadGanadores() != null) {
             sorteo.setCantidadGanadores(dto.getCantidadGanadores());
@@ -432,6 +478,9 @@ public class SorteoService {
         n.setModalidad(o.getModalidad());
         n.setCantidadGanadores(o.getCantidadGanadores());
         n.setSuplentes(o.getSuplentes());
+        n.setYapas(o.getYapas());
+        n.setPremioYapa(o.getPremioYapa());
+        n.setPremiosPuestos(o.getPremiosPuestos());
         n.setAcceso(o.getAcceso());
         n.setEstado(Sorteo.Estado.ACTIVO);
         n.setMetodo(Sorteo.Metodo.VERIFICABLE);

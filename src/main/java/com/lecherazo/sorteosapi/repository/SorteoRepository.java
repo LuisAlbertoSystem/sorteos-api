@@ -2,6 +2,7 @@ package com.lecherazo.sorteosapi.repository;
 
 import com.lecherazo.sorteosapi.model.Sorteo;
 import jakarta.persistence.LockModeType;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
@@ -11,6 +12,11 @@ import java.util.List;
 import java.util.Optional;
 
 public interface SorteoRepository extends JpaRepository<Sorteo, Long> {
+
+    /** Los últimos sorteos terminados, para el muro de ganadores. */
+    @Query("SELECT s FROM Sorteo s WHERE s.estado = com.lecherazo.sorteosapi.model.Sorteo.Estado.FINALIZADO "
+            + "ORDER BY s.fechaRealizado DESC NULLS LAST, s.id DESC")
+    List<Sorteo> ultimosFinalizados(Pageable pagina);
 
     /** Bloqueo exclusivo: cerrar, editar, cancelar y sortear. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)

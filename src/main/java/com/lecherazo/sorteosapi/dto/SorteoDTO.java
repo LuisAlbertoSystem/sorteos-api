@@ -44,6 +44,10 @@ public class SorteoDTO {
     private List<ResultadoDTO> resultados = List.of();
     private String acceso;
     private String codigo;
+    private Integer yapas;
+    private Boolean yapaRevelada;
+    private String premioYapa;
+    private List<String> premiosPuestos = List.of();
 
     public static SorteoDTO fromEntity(Sorteo s, Conteos c) {
         SorteoDTO dto = new SorteoDTO();
@@ -75,6 +79,10 @@ public class SorteoDTO {
         dto.setSuplentes(s.getSuplentes());
         dto.setAlgoritmo(s.getAlgoritmo());
         dto.setFechaRealizado(s.getFechaRealizado());
+        dto.setYapas(s.getYapas());
+        dto.setYapaRevelada(Boolean.TRUE.equals(s.getYapaRevelada()));
+        dto.setPremioYapa(s.getPremioYapa());
+        dto.setPremiosPuestos(s.listaPremiosPuestos());
         return dto;
     }
 
