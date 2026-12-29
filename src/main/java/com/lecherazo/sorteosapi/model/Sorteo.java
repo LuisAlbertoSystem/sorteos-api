@@ -82,6 +82,32 @@ public class Sorteo {
     @Column(nullable = false)
     private Integer suplentes = 0;
 
+    /**
+     * La Yapa: posiciones extra del MISMO sorteo, después de los suplentes (solo entre quienes no
+     * salieron). Quedan ocultas hasta que el anfitrión las revela al final de la transmisión.
+     */
+    @Column(nullable = false)
+    private Integer yapas = 0;
+
+    @Column(nullable = false)
+    private Boolean yapaRevelada = false;
+
+    /** Qué se lleva quien salga en la Yapa. */
+    @Column(length = 200)
+    private String premioYapa;
+
+    /** Cofre: el nombre del premio de cada puesto, uno por línea (1.º, 2.º...). */
+    @Column(columnDefinition = "TEXT")
+    private String premiosPuestos;
+
+    /** Los nombres del cofre como lista; vacía si no hay. */
+    public java.util.List<String> listaPremiosPuestos() {
+        if (premiosPuestos == null || premiosPuestos.isBlank()) {
+            return java.util.List.of();
+        }
+        return java.util.Arrays.stream(premiosPuestos.split("\n")).map(String::trim).toList();
+    }
+
     /** lecherazos-v1 (un ganador) o lecherazos-v2 (varias posiciones). Se fija al cerrar. */
     @Column(nullable = false, length = 20)
     private String algoritmo = "lecherazos-v1";

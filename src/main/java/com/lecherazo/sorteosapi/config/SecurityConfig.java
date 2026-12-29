@@ -100,7 +100,7 @@ public class SecurityConfig {
                         "/api/sorteos/*/mapa", "/api/sorteos/*/verificacion", "/api/sorteos/*/sala").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/sorteos/*/sala/reaccion").permitAll() // sala en vivo, con límite por IP
                 .requestMatchers(HttpMethod.POST, "/api/sorteos/*/unirse").permitAll()         // sala gratuita: alias, sin cuenta
-                .requestMatchers(HttpMethod.GET, "/api/codigo/*", "/api/en-vivo").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/codigo/*", "/api/en-vivo", "/api/ganadores").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/configuracion").permitAll()      // datos para pagar
 
                 // ---- Cliente autenticado (van ANTES de la regla de administrador de /api/boletos/**) ----

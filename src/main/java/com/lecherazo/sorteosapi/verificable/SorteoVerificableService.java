@@ -129,13 +129,57 @@ public class SorteoVerificableService {
     }
 
     /**
+     * Revela la Yapa al final de la transmisión. No se sortea nada nuevo: sus posiciones salieron
+     * del mismo cálculo verificable al cerrar (después de los suplentes) y solo estaban ocultas.
+     */
+    public SorteoDTO revelarYapa(Long id, String actor) {
+        return transaccion.execute(estado -> {
+            Sorteo s = sorteoRepository.bloquearParaCambiar(id)
+                    .orElseThrow(() -> new NoEncontrado("Sorteo no encontrado con id " + id));
+            if (s.getEstado() != Sorteo.Estado.FINALIZADO) {
+                throw new Conflicto("La Yapa se revela cuando el sorteo ya tiene resultado");
+            }
+            if (s.getYapas() == null || s.getYapas() < 1) {
+                throw new Conflicto("Esta sala no tiene Yapa");
+            }
+            if (Boolean.TRUE.equals(s.getYapaRevelada())) {
+                return SorteoDTO.fromEntity(s, conteos.de(id));
+            }
+            int fin = s.getCantidadGanadores() + s.getSuplentes();
+            List<ResultadoSorteo> yapa = resultadoRepository.delSorteo(id).stream()
+                    .filter(r -> r.getPosicion() > fin).toList();
+            if (yapa.isEmpty()) {
+                throw new Conflicto("No hubo participantes suficientes para la Yapa");
+            }
+            s.setYapaRevelada(true);
+            Sorteo guardado = sorteoRepository.save(s);
+            if (eventos != null) {
+                eventos.publishEvent(new com.lecherazo.sorteosapi.sala.SorteoCambiado(id));
+            }
+            for (ResultadoSorteo f : yapa) {
+                emailService.enviar(f.getUsuario().getCorreo(), "¡Te llevaste la Yapa en " + s.getTitulo() + "!",
+                        "Hola " + f.getUsuario().getNombre() + ",\n\n¡Felicidades! Tu número " + f.getNumero()
+                        + " salió en la Yapa de \"" + s.getTitulo() + "\""
+                        + (s.getPremioYapa() != null ? ": " + s.getPremioYapa() : "") + ".\n\n"
+                        + "La Yapa salió del mismo sorteo verificable: puedes comprobarla en la página del sorteo.");
+            }
+            String detalle = yapa.stream().map(f -> f.getPosicion() + ":" + f.getNumero())
+                    .collect(java.util.stream.Collectors.joining(", "));
+            auditoriaService.registrar(actor, "YAPA_REVELADA", id + " " + s.getTitulo() + " posiciones " + detalle);
+            return SorteoDTO.fromEntity(guardado, conteos.de(id));
+        });
+    }
+
+    /**
      * lecherazos-v2: premios y suplentes en orden. Si se vendieron menos números que posiciones,
      * salen todos los que hay (primero los premios).
      */
     private SorteoDTO aplicarPosiciones(Sorteo sorteo, List<Integer> numeros, String hash, ValorFaro valor, String actor) {
         long id = sorteo.getId();
         int premios = sorteo.getCantidadGanadores();
-        int total = Math.min(premios + sorteo.getSuplentes(), numeros.size());
+        // Premios, luego suplentes y al final la Yapa: el mismo cálculo, más posiciones
+        int sinYapa = premios + sorteo.getSuplentes();
+        int total = Math.min(sinYapa + sorteo.getYapas(), numeros.size());
         List<AlgoritmoLecherazos.Posicion> posiciones = AlgoritmoLecherazos.derivarPosiciones(
                 id, hash, valor.ronda(), valor.aleatoriedad(), numeros, total);
 
@@ -168,6 +212,9 @@ public class SorteoVerificableService {
         }
 
         for (ResultadoSorteo f : filas) {
+            if (f.getPosicion() > sinYapa) {
+                continue; // la Yapa se avisa cuando el anfitrión la revela
+            }
             boolean premio = f.getPosicion() <= premios;
             String asunto = premio ? "¡Ganaste en " + sorteo.getTitulo() + "!" : "Quedaste de suplente en " + sorteo.getTitulo();
             String cuerpo = "Hola " + f.getUsuario().getNombre() + ",\n\n" + (premio

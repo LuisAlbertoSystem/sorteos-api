@@ -136,7 +136,9 @@ public class SalaService {
         return new SalaDTO(s.getId(), s.getTitulo(), s.getPremio(), s.getImagenUrl(), s.getModalidad().name(),
                 s.getAcceso().name(), s.getCodigo(), s.getEstado().name(), s.getCantidadGanadores(), s.getSuplentes(),
                 s.getTotalNumeros(), conteos.de(s.getId()).vendidos(), 0, cierre, s.getRondaFaro(), rondaMs, inicio,
-                personas, numeros, version, List.copyOf(gotas), nuevos, sorteoService.resultadosPublicos(s), 0, List.of());
+                personas, numeros, version, List.copyOf(gotas), nuevos, sorteoService.resultadosPublicos(s), 0, List.of(),
+                s.listaPremiosPuestos(), s.getYapas(), s.getPremioYapa(), Boolean.TRUE.equals(s.getYapaRevelada()),
+                sorteoService.yapaPublica(s));
     }
 
     private long ms(LocalDateTime t) {
