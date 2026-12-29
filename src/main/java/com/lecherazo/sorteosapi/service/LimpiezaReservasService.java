@@ -34,10 +34,16 @@ public class LimpiezaReservasService {
         this.minutosExpiracion = minutosExpiracion;
     }
 
+    @org.springframework.beans.factory.annotation.Autowired
+    @org.springframework.context.annotation.Lazy
+    private LimpiezaReservasService yo;
+
     @Scheduled(fixedRate = 5 * 60 * 1000, initialDelay = 60 * 1000) // cada 5 minutos
     public void tarea() {
         try {
-            liberarReservasVencidas();
+            // Por el proxy (yo), no con this: así liberarReservasVencidas corre en su transacción.
+            // Antes se llamaba directo y fallaba siempre al leer el nombre de la persona (sin sesión).
+            yo.liberarReservasVencidas();
         } catch (Exception e) {
             log.error("Falló la limpieza de reservas vencidas", e);
         }

@@ -43,7 +43,17 @@ public class Usuario {
 
     private LocalDateTime terminosAceptadosEn;
 
+    /** Solo invitados: huella del identificador al azar que guarda su navegador. */
+    @Column(length = 64)
+    private String dispositivo;
+
+    public boolean esInvitado() {
+        return rol == Rol.INVITADO;
+    }
+
     public enum Rol {
-        ADMIN, CLIENTE
+        ADMIN, CLIENTE,
+        /** Entró a una sala gratuita con un alias, sin cuenta. No compra ni paga. */
+        INVITADO
     }
 }

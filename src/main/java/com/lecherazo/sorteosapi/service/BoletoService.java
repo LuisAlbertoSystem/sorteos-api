@@ -149,6 +149,9 @@ public class BoletoService {
         if (sorteo.getEstado() != Sorteo.Estado.ACTIVO) {
             throw new Conflicto("Este sorteo ya no está activo");
         }
+        if (sorteo.getAcceso() == Sorteo.Acceso.GRATIS) {
+            throw new Conflicto("Esta sala es gratuita: entra con tu alias, sin comprar");
+        }
         Usuario usuario = usuarioRepository.buscarPorCorreoConBloqueo(correoUsuario)
                 .orElseThrow(() -> new NoEncontrado("Usuario no encontrado"));
 

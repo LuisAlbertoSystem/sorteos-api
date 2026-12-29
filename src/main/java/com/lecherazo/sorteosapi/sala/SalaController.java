@@ -29,16 +29,18 @@ public class SalaController {
     /** @param v identificador al azar del navegador, solo para contar espectadores */
     @GetMapping
     public SalaDTO sala(@PathVariable Long id, @RequestParam(name = "v", required = false) String v,
-                        HttpServletRequest request) {
-        limitador.verificar("sala", ClienteIp.de(request), 120, Duration.ofMinutes(1));
+                        @RequestParam(name = "lista", required = false) String lista, HttpServletRequest request) {
+        // Amplio: detrás de la IP de un operador móvil puede haber cientos de espectadores
+        // Amplio: muchos celulares comparten IP (CGNAT de los operadores) y la respuesta sale de memoria
+        limitador.verificar("sala", ClienteIp.de(request), 2400, Duration.ofMinutes(1));
         String visitante = v != null && VISITANTE.matcher(v).matches() ? v : null;
-        return salaService.sala(id, visitante);
+        return salaService.sala(id, visitante, lista != null && lista.length() <= 40 ? lista : null);
     }
 
     @PostMapping("/reaccion")
     public ResponseEntity<Void> reaccionar(@PathVariable Long id, @RequestBody Map<String, String> cuerpo,
                                            HttpServletRequest request) {
-        limitador.verificar("sala-reaccion", ClienteIp.de(request), 40, Duration.ofMinutes(1));
+        limitador.verificar("sala-reaccion", ClienteIp.de(request), 120, Duration.ofMinutes(1));
         String tipo = cuerpo == null ? null : cuerpo.get("tipo");
         if (tipo == null || !SalaEnVivo.TIPOS.contains(tipo)) {
             throw new ReglaNegocio("Reacción no permitida");

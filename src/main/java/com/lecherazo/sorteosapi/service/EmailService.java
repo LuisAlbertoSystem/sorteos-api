@@ -19,6 +19,10 @@ public class EmailService {
     }
 
     public void enviar(String destinatario, String asunto, String cuerpo) {
+        // Los invitados de salas gratuitas no tienen correo: su resultado lo ven en la sala
+        if (destinatario == null || destinatario.endsWith(com.lecherazo.sorteosapi.gratis.ParticipacionGratisService.DOMINIO_INVITADO)) {
+            return;
+        }
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override

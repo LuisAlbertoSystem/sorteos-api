@@ -35,7 +35,7 @@ public class SorteoCreateDTO {
     private Integer totalNumeros;
 
     @NotNull(message = "El precio por número es obligatorio")
-    @DecimalMin(value = "0.01", message = "El precio debe ser mayor a 0")
+    @DecimalMin(value = "0", message = "El precio no puede ser negativo")
     @Digits(integer = 8, fraction = 2, message = "El precio admite hasta 2 decimales")
     private BigDecimal precioPorNumero;
 
@@ -56,4 +56,8 @@ public class SorteoCreateDTO {
     @Min(value = 0, message = "Los suplentes deben estar entre 0 y 10")
     @Max(value = 10, message = "Los suplentes deben estar entre 0 y 10")
     private Integer suplentes;
+
+    /** PAGADO (por defecto) o GRATIS: se entra con un alias, sin pagar, un número por persona. */
+    @Pattern(regexp = "PAGADO|GRATIS", message = "El acceso debe ser PAGADO o GRATIS")
+    private String acceso;
 }

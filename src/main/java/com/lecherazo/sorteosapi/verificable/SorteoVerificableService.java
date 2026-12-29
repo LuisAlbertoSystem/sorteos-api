@@ -39,6 +39,8 @@ public class SorteoVerificableService {
     private final Clock reloj;
     private final TransactionTemplate transaccion;
     private final ResultadoSorteoRepository resultadoRepository;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.springframework.context.ApplicationEventPublisher eventos;
 
     public SorteoVerificableService(SorteoRepository sorteoRepository, BoletoRepository boletoRepository,
                                     ClienteFaro faro, AuditoriaService auditoriaService, EmailService emailService,
@@ -111,6 +113,9 @@ public class SorteoVerificableService {
         sorteo.setMetodo(Sorteo.Metodo.VERIFICABLE);
         sorteo.setEstado(Sorteo.Estado.FINALIZADO);
         Sorteo guardado = sorteoRepository.save(sorteo);
+        if (eventos != null) {
+            eventos.publishEvent(new com.lecherazo.sorteosapi.sala.SorteoCambiado(guardado.getId()));
+        }
 
         String cuerpo = "¡Felicidades " + boleto.getUsuario().getNombre() + "!\n\n" +
                 "Ganaste el sorteo \"" + sorteo.getTitulo() + "\" con el número " + numeroGanador + ".\n\n" +
@@ -158,6 +163,9 @@ public class SorteoVerificableService {
         sorteo.setMetodo(Sorteo.Metodo.VERIFICABLE);
         sorteo.setEstado(Sorteo.Estado.FINALIZADO);
         Sorteo guardado = sorteoRepository.save(sorteo);
+        if (eventos != null) {
+            eventos.publishEvent(new com.lecherazo.sorteosapi.sala.SorteoCambiado(guardado.getId()));
+        }
 
         for (ResultadoSorteo f : filas) {
             boolean premio = f.getPosicion() <= premios;

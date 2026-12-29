@@ -153,7 +153,15 @@ public interface BoletoRepository extends JpaRepository<Boleto, Long> {
     List<Boleto> buscarReservasVencidasConBloqueo(@Param("limite") LocalDateTime limite);
 
     /** Para la Lluvia de nombres: cuántos números vendidos tiene cada persona (sin correos ni teléfonos). */
-    @Query("select b.usuario.id, b.usuario.nombre, count(b) from Boleto b where b.sorteo.id = :sorteoId "
-            + "and b.estado = 'VENDIDO' group by b.usuario.id, b.usuario.nombre order by count(b) desc, b.usuario.id")
+    @Query("select b.usuario.id, b.usuario.nombre, count(b), b.usuario.rol from Boleto b where b.sorteo.id = :sorteoId "
+            + "and b.estado = 'VENDIDO' group by b.usuario.id, b.usuario.nombre, b.usuario.rol order by count(b) desc, b.usuario.id")
     List<Object[]> participantesPorPersona(@Param("sorteoId") Long sorteoId);
+
+    @Query("select b from Boleto b where b.usuario.id = :usuarioId and b.sorteo.id = :sorteoId order by b.numero")
+    List<Boleto> delUsuarioEnSorteo(@Param("usuarioId") Long usuarioId, @Param("sorteoId") Long sorteoId);
+
+    /** Los últimos en entrar, para la bienvenida en pantalla. */
+    @Query("select b from Boleto b join fetch b.usuario where b.sorteo.id = :sorteoId and b.estado = 'VENDIDO' "
+            + "order by b.fechaCompra desc, b.id desc")
+    List<Boleto> ultimosVendidos(@Param("sorteoId") Long sorteoId, org.springframework.data.domain.Pageable pagina);
 }
