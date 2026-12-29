@@ -22,6 +22,10 @@ public class BoletoDTO {
     private String sorteoEstado;
     private BigDecimal precioPorNumero;
     private boolean ganador;
+    /** Posición sorteada de este número (1 = primer premio), si salió en el sorteo. */
+    private Integer posicion;
+    /** Salió como suplente: recibe un premio solo si otro no se entrega. */
+    private boolean suplente;
     private Long usuarioId;
     private String usuarioNombre;
     private String usuarioCorreo;
@@ -48,6 +52,9 @@ public class BoletoDTO {
             dto.setPrecioPorNumero(s.getPrecioPorNumero());
             dto.setGanador(s.getEstado() == Sorteo.Estado.FINALIZADO && s.getNumeroGanador() != null
                     && s.getNumeroGanador().equals(b.getNumero()));
+            if (dto.isGanador()) {
+                dto.setPosicion(1);
+            }
         }
         if (b.getUsuario() != null) {
             dto.setUsuarioId(b.getUsuario().getId());

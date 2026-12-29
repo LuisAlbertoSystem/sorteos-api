@@ -151,4 +151,9 @@ public interface BoletoRepository extends JpaRepository<Boleto, Long> {
     @Query(value = "SELECT * FROM boletos WHERE estado = 'RESERVADO' AND codigo_pago IS NULL AND fecha_compra < :limite "
             + "FOR UPDATE SKIP LOCKED", nativeQuery = true)
     List<Boleto> buscarReservasVencidasConBloqueo(@Param("limite") LocalDateTime limite);
+
+    /** Para la Lluvia de nombres: cuántos números vendidos tiene cada persona (sin correos ni teléfonos). */
+    @Query("select b.usuario.id, b.usuario.nombre, count(b) from Boleto b where b.sorteo.id = :sorteoId "
+            + "and b.estado = 'VENDIDO' group by b.usuario.id, b.usuario.nombre order by count(b) desc, b.usuario.id")
+    List<Object[]> participantesPorPersona(@Param("sorteoId") Long sorteoId);
 }

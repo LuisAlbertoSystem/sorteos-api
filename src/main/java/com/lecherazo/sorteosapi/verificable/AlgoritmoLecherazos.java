@@ -7,6 +7,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -26,6 +27,8 @@ import java.util.stream.Collectors;
 public final class AlgoritmoLecherazos {
 
     public static final String NOMBRE = "lecherazos-v1";
+    /** Varias posiciones (premios y suplentes) de una sola vez; ver {@link #derivarPosiciones}. */
+    public static final String NOMBRE_V2 = "lecherazos-v2";
     public static final String CADENA_FARO = "52db9ba70e0cc0f6eaf7803dd07447a1f5477735fd3f661792ba94600c84e971";
     public static final long GENESIS_SEGUNDOS = 1692803367L;
     public static final long PERIODO_SEGUNDOS = 3L;
@@ -88,6 +91,61 @@ public final class AlgoritmoLecherazos {
             }
         }
         throw new IllegalStateException("Rechazo excesivo: imposible en la práctica");
+    }
+
+    // ------------------------------------------------------------------ lecherazos-v2
+
+    /** Una posición sorteada: el índice es dentro de la lista que QUEDABA en ese paso. */
+    public record Posicion(int posicion, int indice, int numero, int intentos) {
+    }
+
+    /** Texto canónico v2: igual al v1, con el nombre del algoritmo nuevo (las huellas no se confunden). */
+    public static String textoParticipantesV2(long sorteoId, List<Integer> numeros) {
+        String lista = numeros.stream().map(String::valueOf).collect(Collectors.joining("\n"));
+        return NOMBRE_V2 + "|participantes|" + sorteoId + "\n" + lista;
+    }
+
+    public static String hashParticipantesV2(long sorteoId, List<Integer> numeros) {
+        return sha256Hex(textoParticipantesV2(sorteoId, numeros).getBytes(StandardCharsets.UTF_8));
+    }
+
+    /**
+     * {@code lecherazos-v2}: saca {@code posiciones} números distintos, en orden, de la lista
+     * ascendente de vendidos. Para la posición {@code k = 1, 2, ...}: con los {@code N} que quedan,
+     * {@code x = HMAC-SHA256(bytes(aleatoriedad), "lecherazos-v2|id|hash|ronda|k|intento")},
+     * rechazo de módulo igual que v1, y el número {@code restantes[x mod N]} se retira antes del
+     * siguiente paso. Las primeras posiciones son premios; las siguientes, suplentes.
+     */
+    public static List<Posicion> derivarPosiciones(long sorteoId, String hashParticipantes, long ronda,
+                                                   String aleatoriedadHex, List<Integer> numeros, int posiciones) {
+        if (numeros.isEmpty()) {
+            throw new IllegalArgumentException("No hay participantes para sortear");
+        }
+        if (posiciones < 1 || posiciones > numeros.size()) {
+            throw new IllegalArgumentException("Posiciones fuera de rango: " + posiciones + " de " + numeros.size());
+        }
+        byte[] clave = HexFormat.of().parseHex(aleatoriedadHex);
+        List<Integer> restantes = new ArrayList<>(numeros);
+        List<Posicion> salida = new ArrayList<>();
+        for (int k = 1; k <= posiciones; k++) {
+            BigInteger n = BigInteger.valueOf(restantes.size());
+            BigInteger limite = DOS_256.subtract(DOS_256.mod(n));
+            Posicion elegida = null;
+            for (int intento = 0; intento < MAX_INTENTOS && elegida == null; intento++) {
+                String mensaje = NOMBRE_V2 + "|" + sorteoId + "|" + hashParticipantes + "|" + ronda + "|" + k + "|" + intento;
+                BigInteger x = new BigInteger(1, hmacSha256(clave, mensaje.getBytes(StandardCharsets.UTF_8)));
+                if (x.compareTo(limite) < 0) {
+                    int indice = x.mod(n).intValueExact();
+                    elegida = new Posicion(k, indice, restantes.get(indice), intento + 1);
+                }
+            }
+            if (elegida == null) {
+                throw new IllegalStateException("Rechazo excesivo: imposible en la práctica");
+            }
+            restantes.remove(elegida.indice());
+            salida.add(elegida);
+        }
+        return salida;
     }
 
     public static String sha256Hex(byte[] datos) {

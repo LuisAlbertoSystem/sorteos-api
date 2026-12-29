@@ -11,7 +11,9 @@ import com.lecherazo.sorteosapi.exception.ReglaNegocio;
 import com.lecherazo.sorteosapi.model.Boleto;
 import com.lecherazo.sorteosapi.model.Sorteo;
 import com.lecherazo.sorteosapi.model.Usuario;
+import com.lecherazo.sorteosapi.model.ResultadoSorteo;
 import com.lecherazo.sorteosapi.repository.BoletoRepository;
+import com.lecherazo.sorteosapi.repository.ResultadoSorteoRepository;
 import com.lecherazo.sorteosapi.repository.SorteoRepository;
 import com.lecherazo.sorteosapi.repository.UsuarioRepository;
 import org.springframework.beans.factory.annotation.Value;
@@ -47,12 +49,15 @@ public class BoletoService {
     private final Clock reloj;
     private final int minutosReserva;
     private final int maxSinPagar;
+    private final ResultadoSorteoRepository resultadoRepository;
 
     public BoletoService(BoletoRepository boletoRepository, SorteoRepository sorteoRepository,
                          UsuarioRepository usuarioRepository, EmailService emailService,
                          AuditoriaService auditoriaService, AlmacenImagenes almacenImagenes, Clock reloj,
                          @Value("${app.reserva.minutos-expiracion:60}") int minutosReserva,
-                         @Value("${app.reserva.max-sin-pagar:10}") int maxSinPagar) {
+                         @Value("${app.reserva.max-sin-pagar:10}") int maxSinPagar,
+                         ResultadoSorteoRepository resultadoRepository) {
+        this.resultadoRepository = resultadoRepository;
         this.emailService = emailService;
         this.boletoRepository = boletoRepository;
         this.sorteoRepository = sorteoRepository;
@@ -404,6 +409,32 @@ public class BoletoService {
     }
 
     private List<BoletoDTO> aDtos(List<Boleto> boletos) {
-        return boletos.stream().map(this::aDto).toList();
+        List<BoletoDTO> dtos = boletos.stream().map(this::aDto).toList();
+        // En la Lluvia de nombres hay varias posiciones: cada número sabe si salió y en cuál
+        Map<Long, Sorteo> lluvias = new LinkedHashMap<>();
+        for (Boleto b : boletos) {
+            Sorteo s = b.getSorteo();
+            if (s != null && s.getModalidad() == Sorteo.Modalidad.LLUVIA && s.getEstado() == Sorteo.Estado.FINALIZADO) {
+                lluvias.putIfAbsent(s.getId(), s);
+            }
+        }
+        if (lluvias.isEmpty()) {
+            return dtos;
+        }
+        Map<String, Integer> posiciones = new java.util.HashMap<>();
+        for (ResultadoSorteo r : resultadoRepository.deSorteos(lluvias.keySet())) {
+            posiciones.put(r.getSorteo().getId() + ":" + r.getNumero(), r.getPosicion());
+        }
+        for (BoletoDTO dto : dtos) {
+            Sorteo s = lluvias.get(dto.getSorteoId());
+            if (s == null) {
+                continue;
+            }
+            Integer posicion = posiciones.get(dto.getSorteoId() + ":" + dto.getNumero());
+            dto.setPosicion(posicion);
+            dto.setGanador(posicion != null && posicion <= s.getCantidadGanadores());
+            dto.setSuplente(posicion != null && posicion > s.getCantidadGanadores());
+        }
+        return dtos;
     }
 }

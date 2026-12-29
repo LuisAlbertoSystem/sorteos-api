@@ -27,6 +27,47 @@ class AlgoritmoLecherazosTest {
     }
 
     @Test
+    void vectorFijoV2CoincideConLaImplementacionDeReferencia() {
+        // Calculado aparte con una implementación independiente (Python: hashlib + hmac)
+        String hash = AlgoritmoLecherazos.hashParticipantesV2(7, NUMEROS);
+        assertEquals("edefeb1cfb295265eac3001c98c617f591c11485c973f91a49d538f602998fe4", hash);
+
+        var p = AlgoritmoLecherazos.derivarPosiciones(7, hash, 12345678L, ALEATORIEDAD, NUMEROS, 5);
+        assertEquals(List.of(
+                new AlgoritmoLecherazos.Posicion(1, 5, 21, 1),
+                new AlgoritmoLecherazos.Posicion(2, 8, 144, 1),
+                new AlgoritmoLecherazos.Posicion(3, 5, 34, 1),
+                new AlgoritmoLecherazos.Posicion(4, 0, 0, 1),
+                new AlgoritmoLecherazos.Posicion(5, 4, 55, 1)), p);
+    }
+
+    @Test
+    void v2SacaNumerosDistintosYCubreATodos() {
+        var p = AlgoritmoLecherazos.derivarPosiciones(7, "h", 1L, ALEATORIEDAD, NUMEROS, NUMEROS.size());
+        assertEquals(NUMEROS.size(), p.stream().map(AlgoritmoLecherazos.Posicion::numero).distinct().count());
+        // la primera posición de un paso más largo es la misma: los suplentes no cambian los premios
+        var corto = AlgoritmoLecherazos.derivarPosiciones(7, "h", 1L, ALEATORIEDAD, NUMEROS, 2);
+        assertEquals(corto, p.subList(0, 2));
+        assertThrows(IllegalArgumentException.class,
+                () -> AlgoritmoLecherazos.derivarPosiciones(7, "h", 1L, ALEATORIEDAD, NUMEROS, 11));
+        assertThrows(IllegalArgumentException.class,
+                () -> AlgoritmoLecherazos.derivarPosiciones(7, "h", 1L, ALEATORIEDAD, List.of(), 1));
+    }
+
+    @Test
+    void v2EsUniformeEnLaPrimeraPosicion() {
+        // 20 000 sorteos simulados con aleatoriedades distintas: cada número sale ~10 % primero
+        int[] veces = new int[NUMEROS.size()];
+        for (int i = 0; i < 20_000; i++) {
+            String a = AlgoritmoLecherazos.sha256Hex(("semilla" + i).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            veces[AlgoritmoLecherazos.derivarPosiciones(7, "h", i, a, NUMEROS, 1).get(0).indice()]++;
+        }
+        for (int v : veces) {
+            assertTrue(v > 1_800 && v < 2_200, "frecuencia fuera de lo esperable: " + v);
+        }
+    }
+
+    @Test
     void textoCanonicoSinSaltoFinal() {
         assertEquals("lecherazos-v1|participantes|7\n0\n3", AlgoritmoLecherazos.textoParticipantes(7, List.of(0, 3)));
     }

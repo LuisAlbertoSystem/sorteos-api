@@ -5,6 +5,7 @@ import com.lecherazo.sorteosapi.dto.SorteoCreateDTO;
 import com.lecherazo.sorteosapi.dto.SorteoDTO;
 import com.lecherazo.sorteosapi.model.Usuario;
 import com.lecherazo.sorteosapi.repository.UsuarioRepository;
+import com.lecherazo.sorteosapi.sala.SalaService;
 import com.lecherazo.sorteosapi.security.JwtUtil;
 import com.lecherazo.sorteosapi.security.LimitadorPeticiones;
 import com.lecherazo.sorteosapi.security.LoginLimiter;
@@ -43,13 +44,15 @@ public abstract class BaseIntegracion {
     @Autowired protected LimitadorPeticiones limitador;
     @Autowired protected LoginLimiter loginLimiter;
     @Autowired protected FaroSimulado faro;
+    @Autowired protected SalaService salaService;
 
     @BeforeEach
     void limpiarBase() {
-        jdbc.execute("TRUNCATE TABLE auditoria, devoluciones, boletos, sorteos, usuarios, configuracion_pago RESTART IDENTITY CASCADE");
+        jdbc.execute("TRUNCATE TABLE auditoria, devoluciones, resultados_sorteo, boletos, sorteos, usuarios, configuracion_pago RESTART IDENTITY CASCADE");
         limitador.reiniciar();
         loginLimiter.reiniciar();
         faro.caido = false;
+        salaService.reiniciar();
     }
 
     protected Usuario usuario(String correo, Usuario.Rol rol) {

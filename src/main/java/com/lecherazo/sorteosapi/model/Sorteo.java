@@ -69,11 +69,38 @@ public class Sorteo {
     @JoinColumn(name = "ganador_id")
     private Usuario ganador;
 
+    // ---- Modalidad de juego ----
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private Modalidad modalidad = Modalidad.CLASICO;
+
+    /** Premios: las primeras posiciones del sorteo. En el clásico, siempre 1. */
+    @Column(nullable = false)
+    private Integer cantidadGanadores = 1;
+
+    /** Posiciones extra del mismo sorteo: reciben un premio solo si otro no se entrega. */
+    @Column(nullable = false)
+    private Integer suplentes = 0;
+
+    /** lecherazos-v1 (un ganador) o lecherazos-v2 (varias posiciones). Se fija al cerrar. */
+    @Column(nullable = false, length = 20)
+    private String algoritmo = "lecherazos-v1";
+
+    /** Cuándo se calculó el resultado; la función en vivo empieza poco después, igual para todos. */
+    private LocalDateTime fechaRealizado;
+
     public enum Estado {
         ACTIVO, CERRADO, FINALIZADO, CANCELADO
     }
 
     public enum Metodo {
         VERIFICABLE, MANUAL
+    }
+
+    public enum Modalidad {
+        /** Un ganador, tablero de números. */
+        CLASICO,
+        /** Varios ganadores y suplentes, con los nombres cayendo en vivo. */
+        LLUVIA
     }
 }
